@@ -101,3 +101,21 @@ def get_place_filters(
 
 
 PlaceFiltersDep = Annotated[PlaceFilters, Depends(get_place_filters)]
+
+
+@dataclass(frozen=True)
+class MapFilters:
+    filters: PlaceFilters
+    bbox: BBox
+    zoom: int
+
+
+def get_map_filters(
+    filters: PlaceFiltersDep,
+    bbox: Annotated[str, Query()],
+    zoom: Annotated[int, Query(ge=3, le=20)],
+) -> MapFilters:
+    return MapFilters(filters=filters, bbox=parse_bbox(bbox), zoom=zoom)
+
+
+MapFiltersDep = Annotated[MapFilters, Depends(get_map_filters)]
