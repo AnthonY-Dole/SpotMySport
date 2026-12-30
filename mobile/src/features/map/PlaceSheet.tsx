@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
@@ -15,7 +17,12 @@ import { usePlace } from '@/api/queries';
 import type { MapPlaceProperties, Meta } from '@/api/types';
 import { ErrorState } from '@/components/ErrorState';
 import { Skeleton } from '@/components/Skeleton';
-import { getSheetMetrics } from '@/features/map/sheet-layout';
+import {
+  getSheetMetrics,
+  resolveSheetSnap,
+  sheetTargetOffset,
+  shouldCaptureSheetDrag,
+} from '@/features/map/sheet-layout';
 import { PlaceDetailContent } from '@/features/places/PlaceDetailContent';
 import { sportLabel } from '@/lib/format';
 import { softShadow } from '@/theme/tokens';
@@ -35,6 +42,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
   const { height } = useWindowDimensions();
   const metrics = getSheetMetrics(height, insets.top);
   const metricsRef = useRef(metrics);
+  const scrollYRef = useRef(0);
 
   const [translateY] = useState(() => new Animated.Value(metrics.sheetHeight));
   const startRef = useRef(metrics.collapsedOffset);
@@ -53,7 +61,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
 
   useEffect(() => {
     Animated.spring(translateY, {
-      toValue: metrics.collapsedOffset,
+      toValue: sheetTargetOffset(expandedRef.current, metricsRef.current),
       useNativeDriver: true,
       friction: 9,
       tension: 60,
@@ -64,7 +72,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
     expandedRef.current = next;
     setExpanded(next);
     Animated.spring(translateY, {
-      toValue: next ? 0 : metricsRef.current.collapsedOffset,
+      toValue: sheetTargetOffset(next, metricsRef.current),
       useNativeDriver: true,
       friction: 9,
       tension: 60,
@@ -97,14 +105,14 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
   function settle(gesture: { dy: number; vy: number }) {
     const { collapsedOffset, sheetHeight } = metricsRef.current;
     const current = Math.min(sheetHeight, Math.max(0, startRef.current + gesture.dy));
-    if (expandedRef.current) {
-      if (current > collapsedOffset + 60 || gesture.vy > 0.9) snapTo(false);
-      else snapTo(true);
-      return;
-    }
-    if (current > collapsedOffset + 90 || gesture.vy > 0.9) closeSheet();
-    else if (current < collapsedOffset - 60 || gesture.vy < -0.9) snapTo(true);
-    else snapTo(false);
+    const snap = resolveSheetSnap({
+      expanded: expandedRef.current,
+      current,
+      vy: gesture.vy,
+      collapsedOffset,
+    });
+    if (snap === 'closed') closeSheet();
+    else snapTo(snap === 'expanded');
   }
 
   const handlePan = useMemo(
@@ -132,6 +140,13 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
     () =>
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_, gesture) =>
+          shouldCaptureSheetDrag({
+            expanded: expandedRef.current,
+            scrollY: scrollYRef.current,
+            dx: gesture.dx,
+            dy: gesture.dy,
+          }),
         onMoveShouldSetPanResponder: (_, gesture) =>
           !expandedRef.current &&
           Math.abs(gesture.dy) > 10 &&
@@ -179,16 +194,37 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
           <View style={[styles.handle, { backgroundColor: colors.border }]} />
         </View>
 
+        {!placeQuery.data ? (
+          <View style={[styles.fallbackHeader, { paddingHorizontal: spacing.lg, gap: spacing.md }]}>
+            <Text style={[typography.title, styles.fallbackTitle, { color: colors.text }]}>
+              {summary.name}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Fermer"
+              onPress={closeSheet}
+              hitSlop={6}
+              style={[
+                styles.closeButton,
+                { backgroundColor: colors.surfaceAlt, borderRadius: radius.full },
+              ]}
+            >
+              <Ionicons name="close" size={19} color={colors.text} />
+            </Pressable>
+          </View>
+        ) : null}
+
         <ScrollView
           scrollEnabled={expanded}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={(event) => {
+            scrollYRef.current = event.nativeEvent.contentOffset.y;
+          }}
           contentContainerStyle={{ paddingBottom: insets.bottom + 84 }}
         >
           {placeQuery.isPending ? (
             <View style={{ paddingHorizontal: spacing.lg, gap: spacing.md }}>
-              <Text style={[typography.title, { color: colors.text, fontSize: 22 }]}>
-                {summary.name}
-              </Text>
               <Text style={[typography.caption, { color: colors.textMuted }]}>
                 {sportLabel(summary.primary_sport)}
                 {summary.city_name ? ` · ${summary.city_name}` : ''}
@@ -233,5 +269,20 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
+  },
+  fallbackHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: 12,
+  },
+  fallbackTitle: {
+    flex: 1,
+    fontSize: 22,
+  },
+  closeButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
