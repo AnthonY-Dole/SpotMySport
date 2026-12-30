@@ -60,13 +60,13 @@ def _build_conditions(filters: PlaceFilters) -> tuple[list[Any], Any | None, Any
     if filters.q:
         q = filters.q
         tsquery = func.websearch_to_tsquery("french", func.unaccent(q))
-        like = f"%{q}%"
+        like = func.immutable_unaccent(func.lower(f"%{q}%"))
         conditions.append(
             or_(
                 Place.search_vector.op("@@")(tsquery),
                 Place.name.op("%")(q),
-                func.unaccent(Place.name).ilike(like),
-                func.unaccent(func.coalesce(Place.site_name, "")).ilike(like),
+                func.immutable_unaccent(func.lower(Place.name)).like(like),
+                func.immutable_unaccent(func.lower(func.coalesce(Place.site_name, ""))).like(like),
             )
         )
 

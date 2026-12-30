@@ -66,3 +66,19 @@ def test_search_vector_is_filled_by_trigger(db_session: Session) -> None:
     ).scalar()
     assert old_still_matches is False
     assert new_matches is True
+
+
+def test_accent_insensitive_trigram_indexes_exist(db_session: Session) -> None:
+    function = db_session.execute(
+        text("SELECT to_regprocedure('immutable_unaccent(text)')")
+    ).scalar()
+    assert function is not None
+    defs = list(
+        db_session.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE tablename = 'places'")
+        ).scalars()
+    )
+    assert any(
+        "gin" in d.lower() and "immutable_unaccent" in d and "site_name" not in d for d in defs
+    )
+    assert any("gin" in d.lower() and "immutable_unaccent" in d and "site_name" in d for d in defs)
