@@ -7,6 +7,10 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
+    "build:map": "node scripts/build-map-html.mjs",
+    "prestart": "npm run build:map",
+    "pretest": "npm run build:map",
+    "pretypecheck": "npm run build:map",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint"
@@ -22,6 +26,7 @@
     "expo-location": "~58.0.24",
     "expo-router": "~58.1.2",
     "expo-status-bar": "~58.0.6",
+    "maplibre-gl": "^5.24.2",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <style>
+      /*__MAPLIBRE_CSS__*/
+    </style>
+    <style>
+      html,
+      body,
+      #map {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #f1f5f9;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      #attribution-note {
+        position: absolute;
+        right: 6px;
+        bottom: 6px;
+        z-index: 2;
+        background: rgba(255, 255, 255, 0.85);
+        color: #334155;
+        font-size: 10px;
+        padding: 2px 6px;
+        border-radius: 4px;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="attribution-note">© OpenStreetMap contributors</div>
+    <script>
+      /*__MAPLIBRE_JS__*/
+    </script>
+    <script>
+      (function () {
+        var SPORT_COLORS = __SPORT_COLORS__;
+        var STYLE_LIGHT = __STYLE_LIGHT__;
+        var STYLE_DARK = __STYLE_DARK__;
+        var FALLBACK_COLOR = '#6B7280';
+        var EMPTY_COLLECTION = { type: 'FeatureCollection', features: [] };
+
+        function post(message) {
+          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+            window.ReactNativeWebView.postMessage(JSON.stringify(message));
+          }
+        }
+
+        function sportColorExpression() {
+          var expression = ['match', ['get', 'primary_sport']];
+          Object.keys(SPORT_COLORS).forEach(function (key) {
+            expression.push(key, SPORT_COLORS[key]);
+          });
+          expression.push(FALLBACK_COLOR);
+          return expression;
+        }
+
+        var map = new maplibregl.Map({
+          container: 'map',
+          style: STYLE_LIGHT,
+          center: [2.5, 46.5],
+          zoom: 5,
+          attributionControl: false,
+        });
+        map.addControl(new maplibregl.AttributionControl({ compact: true }));
+
+        var currentStyleUrl = STYLE_LIGHT;
+        var latestData = EMPTY_COLLECTION;
+        var selectedId = null;
+        var userLocation = null;
+
+        function ensureLayers() {
+          if (!map.getSource('spots')) {
+            map.addSource('spots', { type: 'geojson', data: latestData });
+          } else {
+            map.getSource('spots').setData(latestData);
+          }
+          if (!map.getLayer('clusters-layer')) {
+            map.addLayer({
+              id: 'clusters-layer',
+              type: 'circle',
+              source: 'spots',
+              filter: ['==', ['get', 'kind'], 'cluster'],
+              paint: {
+                'circle-radius': [
+                  'interpolate',
+                  ['linear'],
+                  ['get', 'count'],
+                  1,
+                  14,
+                  50,
+                  20,
+                  500,
+                  28,
+                  2000,
+                  36,
+                ],
+                'circle-color': sportColorExpression(),
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': 2,
+                'circle-opacity': 0.9,
+              },
+            });
+          }
+          if (!map.getLayer('clusters-count')) {
+            map.addLayer({
+              id: 'clusters-count',
+              type: 'symbol',
+              source: 'spots',
+              filter: ['==', ['get', 'kind'], 'cluster'],
+              layout: {
+                'text-field': ['to-string', ['get', 'count']],
+                'text-size': 12,
+                'text-font': ['Noto Sans Bold'],
+              },
+              paint: { 'text-color': '#ffffff' },
+            });
+          }
+          if (!map.getLayer('places-layer')) {
+            map.addLayer({
+              id: 'places-layer',
+              type: 'circle',
+              source: 'spots',
+              filter: ['==', ['get', 'kind'], 'place'],
+              paint: {
+                'circle-radius': 7,
+                'circle-color': sportColorExpression(),
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': 2,
+              },
+            });
+          }
+          if (!map.getLayer('selected-layer')) {
+            map.addLayer({
+              id: 'selected-layer',
+              type: 'circle',
+              source: 'spots',
+              filter: ['==', ['get', 'id'], -1],
+              paint: {
+                'circle-radius': 11,
+                'circle-color': sportColorExpression(),
+                'circle-stroke-color': '#0f172a',
+                'circle-stroke-width': 3,
+              },
+            });
+          }
+          if (!map.getSource('user-location')) {
+            map.addSource('user-location', {
+              type: 'geojson',
+              data: userLocation
+                ? {
+                    type: 'FeatureCollection',
+                    features: [{ type: 'Feature', geometry: userLocation, properties: {} }],
+                  }
+                : EMPTY_COLLECTION,
+            });
+            map.addLayer({
+              id: 'user-location-layer',
+              type: 'circle',
+              source: 'user-location',
+              paint: {
+                'circle-radius': 8,
+                'circle-color': '#2563eb',
+                'circle-stroke-color': '#ffffff',
+                'circle-stroke-width': 3,
+              },
+            });
+          }
+          applySelection();
+        }
+
+        function applySelection() {
+          if (!map.getLayer('selected-layer')) return;
+          map.setFilter('selected-layer', [
+            'all',
+            ['==', ['get', 'kind'], 'place'],
+            ['==', ['get', 'id'], selectedId === null ? -1 : selectedId],
+          ]);
+        }
+
+        function handleIncoming(raw) {
+          var message;
+          try {
+            message = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          } catch (error) {
+            return;
+          }
+          if (!message || typeof message !== 'object') return;
+          switch (message.type) {
+            case 'setStyle': {
+              var nextStyle = message.scheme === 'dark' ? STYLE_DARK : STYLE_LIGHT;
+              if (nextStyle !== currentStyleUrl) {
+                currentStyleUrl = nextStyle;
+                userLocation = null;
+                map.setStyle(nextStyle);
+              }
+              break;
+            }
+            case 'setData': {
+              latestData = message.data || EMPTY_COLLECTION;
+              var source = map.getSource('spots');
+              if (source) source.setData(latestData);
+              break;
+            }
+            case 'setUserLocation': {
+              userLocation = { type: 'Point', coordinates: [message.lon, message.lat] };
+              var userSource = map.getSource('user-location');
+              if (userSource) {
+                userSource.setData({
+                  type: 'FeatureCollection',
+                  features: [{ type: 'Feature', geometry: userLocation, properties: {} }],
+                });
+              }
+              break;
+            }
+            case 'flyTo': {
+              map.flyTo({
+                center: [message.lon, message.lat],
+                zoom: message.zoom === undefined ? 14 : message.zoom,
+              });
+              break;
+            }
+            case 'setSelected': {
+              selectedId = message.id === undefined ? null : message.id;
+              applySelection();
+              break;
+            }
+          }
+        }
+
+        map.on('load', function () {
+          ensureLayers();
+          post({ type: 'ready' });
+        });
+
+        map.on('style.load', function () {
+          ensureLayers();
+        });
+
+        map.on('idle', function () {
+          var bounds = map.getBounds();
+          post({
+            type: 'idle',
+            bbox: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+            zoom: map.getZoom(),
+          });
+        });
+
+        map.on('click', 'clusters-layer', function (event) {
+          if (!event.features || event.features.length === 0) return;
+          var feature = event.features[0];
+          var bounds = feature.properties.cell_bounds;
+          if (!bounds || bounds.length !== 4) return;
+          map.fitBounds(
+            [
+              [bounds[0], bounds[1]],
+              [bounds[2], bounds[3]],
+            ],
+            { padding: 40 },
+          );
+          post({ type: 'clusterPress', cell: feature.properties.cell, bbox: bounds });
+        });
+
+        map.on('click', 'places-layer', function (event) {
+          if (!event.features || event.features.length === 0) return;
+          var id = event.features[0].properties.id;
+          if (id !== undefined && id !== null) {
+            post({ type: 'placePress', id: Number(id) });
+          }
+        });
+
+        map.on('mouseenter', 'places-layer', function () {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', 'places-layer', function () {
+          map.getCanvas().style.cursor = '';
+        });
+        map.on('mouseenter', 'clusters-layer', function () {
+          map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', 'clusters-layer', function () {
+          map.getCanvas().style.cursor = '';
+        });
+
+        function onMessage(event) {
+          handleIncoming(event.data);
+        }
+        window.addEventListener('message', onMessage);
+        document.addEventListener('message', onMessage);
+      })();
+    </script>
+  </body>
+</html>
