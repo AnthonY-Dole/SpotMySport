@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
 import { fetchJson } from '@/api/client';
-import type { CityList, Meta, PlaceDetail } from '@/api/types';
+import type { CityList, Meta, PlaceDetail, PlacePage } from '@/api/types';
+import { filtersToParams } from '@/lib/filters';
+import type { SearchFilters } from '@/lib/filters';
 
 export function useMeta() {
   return useQuery({
@@ -25,5 +27,20 @@ export function usePlace(id: number) {
     queryKey: ['place', id],
     queryFn: ({ signal }) => fetchJson<PlaceDetail>(`/places/${id}`, undefined, { signal }),
     enabled: Number.isFinite(id) && id > 0,
+  });
+}
+
+export function usePlaceSearch(filters: SearchFilters, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: ['places', filtersToParams(filters)],
+    queryFn: ({ pageParam, signal }) =>
+      fetchJson<PlacePage>(
+        '/places',
+        filtersToParams(filters, { page: pageParam, limit: 20 }),
+        { signal },
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
+    enabled,
   });
 }

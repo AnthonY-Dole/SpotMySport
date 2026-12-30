@@ -25,6 +25,19 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="search"
+        options={{
+          title: 'Recherche',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="search"
+              color={typeof color === 'string' ? color : theme.colors.primary}
+              size={size}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="map"
         options={{
           title: 'Carte',
