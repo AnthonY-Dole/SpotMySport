@@ -1,4 +1,7 @@
-from pydantic import BaseModel
+from datetime import date, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
 
 
 class PlaceSummary(BaseModel):
@@ -25,3 +28,30 @@ class PlacePage(BaseModel):
     page: int
     limit: int
     has_more: bool
+
+
+class PlaceSourceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    source: Literal["data_es", "osm"]
+    source_id: str
+    source_updated_at: date | None
+    licence: str
+    source_url: str
+
+
+class PlaceDetail(PlaceSummary):
+    description: str | None = None
+    address: str | None = None
+    department_code: str | None = None
+    department_name: str | None = None
+    region_name: str | None = None
+    website: str | None = None
+    phone: str | None = None
+    opening_hours: str | None = None
+    access_public: bool | None = None
+    raw_activities: list[str]
+    features: dict[str, Any]
+    dimensions: dict[str, Any]
+    sources: list[PlaceSourceOut]
+    updated_at: datetime

@@ -5,8 +5,8 @@ from sqlalchemy import Text, any_, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import PlaceFilters
-from app.models.place import Place
-from app.schemas.place import PlacePage, PlaceSummary
+from app.models.place import Place, PlaceSource
+from app.schemas.place import PlaceDetail, PlacePage, PlaceSourceOut, PlaceSummary
 
 _GEOMETRY = Geometry("POINT", srid=4326)
 _GEOGRAPHY = Geography(geometry_type="GEOMETRY", srid=4326)
@@ -119,4 +119,50 @@ def search_places(session: Session, filters: PlaceFilters, *, page: int, limit: 
         page=page,
         limit=limit,
         has_more=page * limit < total,
+    )
+
+
+def get_place(session: Session, place_id: int) -> PlaceDetail | None:
+    row = session.execute(
+        select(Place, _lat_expr().label("lat"), _lon_expr().label("lon")).where(
+            Place.id == place_id, Place.is_active.is_(True)
+        )
+    ).first()
+    if row is None:
+        return None
+    place, lat, lon = row
+    sources = session.scalars(
+        select(PlaceSource)
+        .where(PlaceSource.place_id == place.id)
+        .order_by(PlaceSource.source.asc(), PlaceSource.source_id.asc())
+    ).all()
+    return PlaceDetail(
+        id=place.id,
+        name=place.name,
+        site_name=place.site_name,
+        primary_sport=place.primary_sport,
+        sports=list(place.sports or []),
+        type_name=place.type_name,
+        type_famille=place.type_famille,
+        city_name=place.city_name,
+        postal_code=place.postal_code,
+        lat=lat,
+        lon=lon,
+        access_free=place.access_free,
+        nature=place.nature,
+        wheelchair=place.wheelchair,
+        description=place.description,
+        address=place.address,
+        department_code=place.department_code,
+        department_name=place.department_name,
+        region_name=place.region_name,
+        website=place.website,
+        phone=place.phone,
+        opening_hours=place.opening_hours,
+        access_public=place.access_public,
+        raw_activities=list(place.raw_activities or []),
+        features=dict(place.features or {}),
+        dimensions=dict(place.dimensions or {}),
+        sources=[PlaceSourceOut.model_validate(source) for source in sources],
+        updated_at=place.updated_at,
     )

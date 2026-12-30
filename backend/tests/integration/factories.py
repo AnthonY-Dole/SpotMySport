@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any
 from uuid import uuid4
 
@@ -77,6 +78,7 @@ def insert_place_source(
     source_id: str,
     licence: str | None = None,
     contributed_fields: list[str] | None = None,
+    source_updated_at: date | None = None,
 ) -> int:
     if licence is None:
         licence = "ODbL 1.0" if source == "osm" else "Licence Ouverte / Etalab 2.0"
@@ -87,6 +89,7 @@ def insert_place_source(
         licence=licence,
         source_url=_source_url(source, source_id),
         contributed_fields=contributed_fields or [],
+        source_updated_at=source_updated_at,
     )
     session.add(link)
     session.flush()
