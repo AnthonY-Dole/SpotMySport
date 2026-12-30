@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "SpotMySport",
+    "slug": "spotmysport",
+    "scheme": "spotmysport",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-font"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "fr.spotmysport.app"
+    }
+  }
+}
