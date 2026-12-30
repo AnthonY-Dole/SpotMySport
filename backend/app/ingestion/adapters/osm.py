@@ -28,11 +28,20 @@ class OverpassError(RuntimeError):
     pass
 
 
+# OSM split Rhône (69D) and Métropole de Lyon (69M) where Data ES keeps the single code 69.
+DEPARTMENT_INSEE_ALIASES: dict[str, tuple[str, ...]] = {"69": ("69D", "69M")}
+
+
 def build_department_query(dep_code: str) -> str:
     leisure_regex = "^(" + "|".join(LEISURE_TYPES) + ")$"
+    aliases = DEPARTMENT_INSEE_ALIASES.get(dep_code)
+    if aliases:
+        insee_filter = f'"ref:INSEE"~"^({"|".join(aliases)})$"'
+    else:
+        insee_filter = f'"ref:INSEE"="{dep_code}"'
     return (
         "[out:json][timeout:180]; "
-        f'area["boundary"="administrative"]["admin_level"="6"]["ref:INSEE"="{dep_code}"]->.a; '
+        f'area["boundary"="administrative"]["admin_level"="6"][{insee_filter}]->.a; '
         f'( nwr["leisure"~"{leisure_regex}"](area.a); nwr["sport"](area.a); ); '
         "out center tags;"
     )

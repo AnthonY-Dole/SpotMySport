@@ -9,12 +9,18 @@ from app.ingestion.adapters import osm
 
 
 def test_build_department_query_uses_exact_insee_code() -> None:
-    query = osm.build_department_query("69")
-    assert '["ref:INSEE"="69"]' in query
+    query = osm.build_department_query("75")
+    assert '["ref:INSEE"="75"]' in query
     assert '["ref:INSEE"~' not in query
     assert "[out:json]" in query
     assert 'nwr["sport"](area.a)' in query
     assert "out center tags;" in query
+
+
+def test_build_department_query_uses_osm_split_codes_for_rhone() -> None:
+    query = osm.build_department_query("69")
+    assert '["ref:INSEE"~"^(69D|69M)$"]' in query
+    assert '["ref:INSEE"="69"]' not in query
 
 
 def test_fetch_department_caches_and_force_refetches(
@@ -44,7 +50,7 @@ def test_fetch_department_caches_and_force_refetches(
         assert third == {"elements": [{"type": "node", "id": 1}]}
         assert calls[-1].method == "POST"
         body = calls[-1].content.decode()
-        assert "ref%3AINSEE%22%3D%2269%22" in body or "ref:INSEE" in body
+        assert "ref%3AINSEE" in body
         assert calls[-1].headers["user-agent"] == osm.settings.user_agent
 
 

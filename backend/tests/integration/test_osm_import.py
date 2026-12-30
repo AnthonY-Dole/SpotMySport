@@ -90,8 +90,14 @@ def fake_overpass_client(
     def handler(request: httpx.Request) -> httpx.Response:
         query = parse_qs(request.content.decode())["data"][0]
         match = re.search(r'\["ref:INSEE"="([^"]+)"\]', query)
-        assert match is not None
-        code = match.group(1)
+        if match is not None:
+            code = match.group(1)
+        else:
+            alias_match = re.search(r'\["ref:INSEE"~"\^\(([^)]+)\)\$"\]', query)
+            assert alias_match is not None
+            alias_codes = alias_match.group(1).split("|")
+            # Rhône and Métropole de Lyon are merged back under the Data ES code 69.
+            code = "69" if set(alias_codes) == {"69D", "69M"} else alias_codes[0]
         if calls is not None:
             calls.append(code)
         payload = payloads.get(code)
