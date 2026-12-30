@@ -1,4 +1,5 @@
 from collections.abc import Collection
+from dataclasses import replace
 from typing import Any, Literal, cast
 
 from geoalchemy2 import WKTElement
@@ -6,11 +7,18 @@ from sqlalchemy import ARRAY, Text, bindparam, delete, select, text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from app.domain.dedupe import (
+    MatchCandidate,
+    pick_data_es_match,
+    pick_osm_match,
+)
+from app.domain.parsing import department_from_postcode, normalise_key
 from app.ingestion.adapters.data_es import DATA_ES_LICENCE, DATA_ES_PORTAL_URL
 from app.ingestion.normalize import NormalizedPlace
 from app.models import City, Place, PlaceSource, PostalCode
 
 DATA_ES_SOURCE_URL = DATA_ES_PORTAL_URL
+OSM_LICENCE = "ODbL 1.0"
 OSM_FILLABLE_FIELDS: tuple[str, ...] = (
     "website",
     "phone",
@@ -24,6 +32,42 @@ def _point(lat: float, lon: float) -> WKTElement:
     return WKTElement(f"POINT({lon} {lat})", srid=4326)
 
 
+def osm_source_url(source_id: str) -> str:
+    return f"https://www.openstreetmap.org/{source_id}"
+
+
+def _place_from_item(item: NormalizedPlace) -> Place:
+    return Place(
+        name=item.name,
+        site_name=item.site_name,
+        description=item.description,
+        primary_sport=item.primary_sport,
+        sports=list(item.sports),
+        type_name=item.type_name,
+        type_famille=item.type_famille,
+        nature=item.nature,
+        address=item.address,
+        postal_code=item.postal_code,
+        city_name=item.city_name,
+        city_code=item.city_code,
+        department_code=item.department_code,
+        department_name=item.department_name,
+        region_code=item.region_code,
+        region_name=item.region_name,
+        location=_point(item.lat, item.lon),
+        access_free=item.access_free,
+        access_public=item.access_public,
+        wheelchair=item.wheelchair,
+        website=item.website,
+        phone=item.phone,
+        opening_hours=item.opening_hours,
+        features=item.features,
+        dimensions=item.dimensions,
+        raw_activities=list(item.raw_activities),
+        is_active=item.is_active,
+    )
+
+
 def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["created", "updated"]:
     existing = session.scalar(
         select(PlaceSource).where(
@@ -31,35 +75,7 @@ def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["cre
         )
     )
     if existing is None:
-        place = Place(
-            name=item.name,
-            site_name=item.site_name,
-            description=item.description,
-            primary_sport=item.primary_sport,
-            sports=list(item.sports),
-            type_name=item.type_name,
-            type_famille=item.type_famille,
-            nature=item.nature,
-            address=item.address,
-            postal_code=item.postal_code,
-            city_name=item.city_name,
-            city_code=item.city_code,
-            department_code=item.department_code,
-            department_name=item.department_name,
-            region_code=item.region_code,
-            region_name=item.region_name,
-            location=_point(item.lat, item.lon),
-            access_free=item.access_free,
-            access_public=item.access_public,
-            wheelchair=item.wheelchair,
-            website=item.website,
-            phone=item.phone,
-            opening_hours=item.opening_hours,
-            features=item.features,
-            dimensions=item.dimensions,
-            raw_activities=list(item.raw_activities),
-            is_active=item.is_active,
-        )
+        place = _place_from_item(item)
         source = PlaceSource(
             place=place,
             source="data_es",
@@ -117,6 +133,246 @@ def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["cre
     existing.source_url = DATA_ES_PORTAL_URL
     session.flush()
     return "updated"
+
+
+def resolve_osm_city(session: Session, item: NormalizedPlace) -> NormalizedPlace:
+    updates: dict[str, Any] = {}
+    if item.city_code is None and item.postal_code is not None:
+        rows = list(
+            session.scalars(select(PostalCode).where(PostalCode.postal_code == item.postal_code))
+        )
+        if item.city_name is not None:
+            target = normalise_key(item.city_name)
+            rows = [row for row in rows if normalise_key(row.city_name) == target]
+        if len(rows) == 1:
+            row = rows[0]
+            updates["city_code"] = row.insee_code
+            if item.city_name is None:
+                updates["city_name"] = row.city_name
+            if item.department_code is None:
+                updates["department_code"] = row.department_code
+            if item.department_name is None:
+                updates["department_name"] = row.department_name
+            if item.region_code is None:
+                updates["region_code"] = row.region_code
+            if item.region_name is None:
+                updates["region_name"] = row.region_name
+    if updates.get("department_code", item.department_code) is None:
+        department = department_from_postcode(item.postal_code)
+        if department is not None:
+            updates["department_code"] = department
+    if not updates:
+        return item
+    return replace(item, **updates)
+
+
+def query_match_candidates(
+    session: Session,
+    lat: float,
+    lon: float,
+    *,
+    radius_m: float,
+    source: Literal["data_es", "osm"],
+) -> list[MatchCandidate]:
+    rows = session.execute(
+        text(
+            """
+            SELECT
+                p.id,
+                ST_Y(p.location::geometry) AS lat,
+                ST_X(p.location::geometry) AS lon,
+                ST_Distance(
+                    p.location,
+                    ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+                ) AS distance_m,
+                p.name,
+                p.site_name,
+                p.sports,
+                p.type_famille
+            FROM places p
+            WHERE p.is_active
+              AND EXISTS (
+                  SELECT 1 FROM place_sources ps
+                  WHERE ps.place_id = p.id AND ps.source = :source
+              )
+              AND ST_DWithin(
+                  p.location,
+                  ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+                  :radius_m
+              )
+            """
+        ),
+        {"lat": lat, "lon": lon, "radius_m": radius_m, "source": source},
+    ).mappings()
+    return [
+        MatchCandidate(
+            place_id=int(row["id"]),
+            lat=float(row["lat"]),
+            lon=float(row["lon"]),
+            distance_m=float(row["distance_m"]),
+            name=str(row["name"]),
+            site_name=row["site_name"],
+            sports=frozenset(row["sports"] or []),
+            type_famille=row["type_famille"],
+        )
+        for row in rows
+    ]
+
+
+def _overwrite_standalone_place(place: Place, item: NormalizedPlace) -> None:
+    place.name = item.name
+    place.site_name = item.site_name
+    place.description = item.description
+    place.primary_sport = item.primary_sport
+    place.sports = list(item.sports)
+    place.type_name = item.type_name
+    place.type_famille = item.type_famille
+    place.nature = item.nature
+    place.address = item.address
+    place.postal_code = item.postal_code
+    place.city_name = item.city_name
+    place.city_code = item.city_code
+    place.department_code = item.department_code
+    place.department_name = item.department_name
+    place.region_code = item.region_code
+    place.region_name = item.region_name
+    place.location = _point(item.lat, item.lon)
+    place.access_free = item.access_free
+    place.access_public = item.access_public
+    place.wheelchair = item.wheelchair
+    place.website = item.website
+    place.phone = item.phone
+    place.opening_hours = item.opening_hours
+    place.features = item.features
+    place.dimensions = item.dimensions
+    place.raw_activities = list(item.raw_activities)
+    place.is_active = item.is_active
+
+
+def _fill_empty_merged_fields(place: Place, item: NormalizedPlace) -> list[str]:
+    contributed: list[str] = []
+    for field in OSM_FILLABLE_FIELDS:
+        value = getattr(item, field)
+        if value is None:
+            continue
+        if field == "wheelchair" and value is not True:
+            continue
+        if getattr(place, field) is None:
+            setattr(place, field, value)
+            contributed.append(field)
+    if not place.sports:
+        place.sports = list(item.sports)
+        place.primary_sport = item.primary_sport
+        contributed.append("sports")
+    return contributed
+
+
+def _refresh_merged_osm_fields(place: Place, source: PlaceSource, item: NormalizedPlace) -> None:
+    previous = set(source.contributed_fields or [])
+    contributed: list[str] = []
+    if "sports" in previous:
+        place.sports = list(item.sports)
+        place.primary_sport = item.primary_sport
+        contributed.append("sports")
+    for field in OSM_FILLABLE_FIELDS:
+        value = getattr(item, field)
+        if field == "wheelchair" and value is not True:
+            value = None
+        if field in previous:
+            setattr(place, field, value)
+            if value is not None:
+                contributed.append(field)
+        elif value is not None and getattr(place, field) is None:
+            setattr(place, field, value)
+            contributed.append(field)
+    source.contributed_fields = contributed
+
+
+def apply_osm_place(
+    session: Session, item: NormalizedPlace
+) -> Literal["created", "merged", "updated", "skipped"]:
+    existing = session.scalar(
+        select(PlaceSource).where(
+            PlaceSource.source == "osm", PlaceSource.source_id == item.source_id
+        )
+    )
+    if existing is not None:
+        place = existing.place
+        existing.source_updated_at = item.source_updated_at
+        has_data_es = any(source.source == "data_es" for source in place.sources)
+        if has_data_es:
+            _refresh_merged_osm_fields(place, existing, item)
+        else:
+            resolved = resolve_osm_city(session, item)
+            _overwrite_standalone_place(place, resolved)
+            existing.source_url = osm_source_url(resolved.source_id)
+        session.flush()
+        return "updated"
+
+    resolved = resolve_osm_city(session, item)
+    data_es_candidates = query_match_candidates(
+        session, resolved.lat, resolved.lon, radius_m=40.0, source="data_es"
+    )
+    data_es_match = pick_data_es_match(
+        resolved.name, resolved.sports, resolved.type_famille, data_es_candidates
+    )
+    if data_es_match is not None:
+        matched_place = session.get(Place, data_es_match.place_id)
+        if matched_place is None:
+            return "skipped"
+        contributed = _fill_empty_merged_fields(matched_place, resolved)
+        session.add(
+            PlaceSource(
+                place_id=matched_place.id,
+                source="osm",
+                source_id=resolved.source_id,
+                source_updated_at=resolved.source_updated_at,
+                licence=OSM_LICENCE,
+                source_url=osm_source_url(resolved.source_id),
+                contributed_fields=contributed,
+            )
+        )
+        session.flush()
+        return "merged"
+
+    osm_candidates = query_match_candidates(
+        session, resolved.lat, resolved.lon, radius_m=25.0, source="osm"
+    )
+    osm_match = pick_osm_match(resolved.name, resolved.sports, osm_candidates)
+    if osm_match is not None:
+        osm_place = session.get(Place, osm_match.place_id)
+        if osm_place is None:
+            return "skipped"
+        session.add(
+            PlaceSource(
+                place_id=osm_place.id,
+                source="osm",
+                source_id=resolved.source_id,
+                source_updated_at=resolved.source_updated_at,
+                licence=OSM_LICENCE,
+                source_url=osm_source_url(resolved.source_id),
+                contributed_fields=[],
+            )
+        )
+        session.flush()
+        return "merged"
+
+    place = _place_from_item(resolved)
+    session.add(place)
+    session.flush()
+    session.add(
+        PlaceSource(
+            place_id=place.id,
+            source="osm",
+            source_id=resolved.source_id,
+            source_updated_at=resolved.source_updated_at,
+            licence=OSM_LICENCE,
+            source_url=osm_source_url(resolved.source_id),
+            contributed_fields=[],
+        )
+    )
+    session.flush()
+    return "created"
 
 
 def refresh_reference_tables(session: Session) -> None:

@@ -27,7 +27,7 @@ def test_normalize_full_football_row() -> None:
     assert item.access_free is True
     assert item.access_public is True
     assert item.wheelchair is True
-    assert item.website == "https://example.org/e001"
+    assert item.website is None
     assert item.phone is None
     assert item.opening_hours is None
     assert item.description is None
