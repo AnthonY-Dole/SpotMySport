@@ -35,7 +35,6 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
   const { height } = useWindowDimensions();
   const metrics = getSheetMetrics(height, insets.top);
   const metricsRef = useRef(metrics);
-  metricsRef.current = metrics;
 
   const [translateY] = useState(() => new Animated.Value(metrics.sheetHeight));
   const startRef = useRef(metrics.collapsedOffset);
@@ -43,8 +42,12 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
   const expandedRef = useRef(false);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    metricsRef.current = metrics;
+    onCloseRef.current = onClose;
+  }, [metrics, onClose]);
 
   const placeQuery = usePlace(placeId);
 
@@ -106,6 +109,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
 
   const handlePan = useMemo(
     () =>
+      // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onPanResponderGrant: onGrant,
@@ -126,6 +130,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
 
   const outerPan = useMemo(
     () =>
+      // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, gesture) =>
           !expandedRef.current &&
