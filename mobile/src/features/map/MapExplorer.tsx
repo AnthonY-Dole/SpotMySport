@@ -6,28 +6,30 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import { useQuery } from '@tanstack/react-query';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, fetchJson } from '@/api/client';
 import { useMeta } from '@/api/queries';
 import type { MapCollection, MapPlaceFeature } from '@/api/types';
-import { Button } from '@/components/Button';
-import { Card } from '@/components/Card';
-import { Chip } from '@/components/Chip';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterSheet } from '@/components/FilterSheet';
-import { TextField } from '@/components/TextField';
+import { SearchPill } from '@/components/SearchPill';
 import { MapWebView } from '@/features/map/MapWebView';
 import type { MapHandle } from '@/features/map/MapWebView';
 import type { Bbox, MapToRnMessage } from '@/features/map/bridge';
+import { PlaceSheet } from '@/features/map/PlaceSheet';
+import { getSheetMetrics } from '@/features/map/sheet-layout';
 import { activeFilterCount, filtersToParams } from '@/lib/filters';
 import type { SearchFilters } from '@/lib/filters';
-import { formatAccessFree, formatNature, sportLabel } from '@/lib/format';
-import { sportColors } from '@/theme/tokens';
+import { sportShortLabel } from '@/lib/format';
+import { sportIcon } from '@/lib/sport-icons';
+import { softShadow, subtleShadow } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Camera = { bbox: Bbox; zoom: number };
@@ -51,21 +53,42 @@ export function MapExplorer({
   showSearchBar = true,
   showSportChips = true,
   showFilterButton = true,
-  showLegend = true,
 }: MapExplorerProps) {
   const { theme } = useTheme();
   const { colors, spacing, radius, typography } = theme;
-  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const mapRef = useRef<MapHandle>(null);
   const latestDataRef = useRef<MapCollection | null>(null);
   const selectedIdRef = useRef<number | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const filtersRef = useRef(filters);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    filtersRef.current = filters;
+    onChangeRef.current = onChange;
+  });
 
   const [mapReady, setMapReady] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<MapPlaceFeature | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-  const [legendVisible, setLegendVisible] = useState(true);
+  const [searchText, setSearchText] = useState(filters.q ?? '');
+
+  function handleSearchText(text: string) {
+    setSearchText(text);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const trimmed = text.trim();
+    if (trimmed === '') {
+      onChangeRef.current({ ...filtersRef.current, q: undefined });
+      return;
+    }
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      onChangeRef.current({ ...filtersRef.current, q: trimmed });
+    }, 300);
+  }
 
   const metaQuery = useMeta();
   const meta = metaQuery.data;
@@ -90,6 +113,9 @@ export function MapExplorer({
       if (idleTimerRef.current) {
         clearTimeout(idleTimerRef.current);
       }
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
     };
   }, []);
 
@@ -103,7 +129,21 @@ export function MapExplorer({
     if (!data) return;
     latestDataRef.current = data;
     if (mapReady) {
-      mapRef.current?.send({ type: 'setData', data });
+      const enriched: MapCollection = {
+        ...data,
+        features: data.features.map((feature) =>
+          isPlaceFeature(feature)
+            ? {
+                ...feature,
+                properties: {
+                  ...feature.properties,
+                  sport_label: sportShortLabel(feature.properties.primary_sport),
+                },
+              }
+            : feature,
+        ),
+      };
+      mapRef.current?.send({ type: 'setData', data: enriched });
     }
     const selectedId = selectedIdRef.current;
     if (selectedId !== null) {
@@ -191,73 +231,149 @@ export function MapExplorer({
       ? mapQuery.error.message
       : "Impossible de charger les équipements de la zone.";
 
+  const activeCount = activeFilterCount(filters);
+  const bottomClearance = insets.bottom + 76;
+  const sheetMetrics = getSheetMetrics(height, insets.top);
+  const locateBottom = selectedFeature
+    ? sheetMetrics.collapsedHeight + spacing.sm
+    : bottomClearance;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <MapWebView ref={mapRef} onMessage={handleMessage} style={styles.map} />
 
       <View
         pointerEvents="box-none"
-        style={[styles.topOverlay, { padding: spacing.md, gap: spacing.sm }]}
+        style={[
+          styles.topOverlay,
+          {
+            paddingTop: insets.top + spacing.sm,
+            paddingHorizontal: spacing.md,
+            gap: spacing.sm,
+          },
+        ]}
       >
         {showSearchBar ? (
-          <View
-            style={[
-              styles.searchBox,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radius.md,
-                padding: spacing.sm,
-              },
-            ]}
-          >
-            <TextField
-              label="Recherche"
-              placeholder="Nom, ville, sport…"
-              value={filters.q ?? ''}
-              onChangeText={(text) => onChange({ ...filters, q: text === '' ? undefined : text })}
-            />
+          <View style={styles.searchRow}>
+            <View style={styles.searchPillWrap}>
+              <SearchPill
+                value={searchText}
+                onChangeText={handleSearchText}
+                placeholder="Lieu, sport, ville…"
+                accessibilityLabel="Recherche"
+                right={
+                  mapQuery.isFetching ? (
+                    <ActivityIndicator
+                      accessibilityLabel="Chargement de la carte"
+                      color={colors.primary}
+                      size="small"
+                    />
+                  ) : null
+                }
+              />
+            </View>
           </View>
         ) : null}
 
-        <View style={styles.row}>
-          {showFilterButton ? (
-            <Button
-              label={
-                activeFilterCount(filters) > 0
-                  ? `Filtres (${activeFilterCount(filters)})`
-                  : 'Filtres'
-              }
-              variant="secondary"
-              onPress={() => setFilterSheetOpen(true)}
-            />
-          ) : null}
-          <Button label="Ma position" variant="secondary" onPress={locate} />
-          {mapQuery.isFetching ? (
-            <ActivityIndicator accessibilityLabel="Chargement de la carte" color={colors.primary} />
-          ) : null}
-        </View>
-
-        {showSportChips ? (
+        {showSportChips || showFilterButton ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipsRow}
           >
-            {(meta?.sports ?? []).map((sport) => (
-              <Chip
-                key={sport.key}
-                label={sport.label}
-                color={sportColors[sport.key]}
-                selected={filters.sport === sport.key}
-                onPress={() =>
-                  onChange({
-                    ...filters,
-                    sport: filters.sport === sport.key ? undefined : sport.key,
-                  })
-                }
-              />
-            ))}
+            {showFilterButton ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={activeCount > 0 ? `Filtres (${activeCount})` : 'Filtres'}
+                onPress={() => setFilterSheetOpen(true)}
+                style={({ pressed }) => [
+                  styles.roundButton,
+                  {
+                    backgroundColor: activeCount > 0 ? colors.primary : colors.surface,
+                    borderColor: activeCount > 0 ? colors.primary : colors.border,
+                    borderRadius: radius.full,
+                    opacity: pressed ? 0.85 : 1,
+                    ...subtleShadow,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={21}
+                  color={activeCount > 0 ? colors.onPrimary : colors.text}
+                />
+                {activeCount > 0 ? (
+                  <View
+                    style={[
+                      styles.badge,
+                      { backgroundColor: colors.accent, borderColor: colors.surface },
+                    ]}
+                  >
+                    <Text style={[styles.badgeText, { color: '#FFFFFF' }]}>{activeCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            ) : null}
+            {showSportChips ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Tous les sports"
+                  accessibilityState={{ selected: filters.sport === undefined }}
+                  onPress={() => onChange({ ...filters, sport: undefined })}
+                  style={({ pressed }) => [
+                    styles.roundButton,
+                    {
+                      backgroundColor:
+                        filters.sport === undefined ? colors.primary : colors.surface,
+                      borderColor: filters.sport === undefined ? colors.primary : colors.border,
+                      borderRadius: radius.full,
+                      opacity: pressed ? 0.85 : 1,
+                      ...subtleShadow,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="apps-outline"
+                    size={21}
+                    color={filters.sport === undefined ? colors.onPrimary : colors.text}
+                  />
+                </Pressable>
+                {(meta?.sports ?? []).map((sport) => {
+                  const selected = filters.sport === sport.key;
+                  return (
+                    <Pressable
+                      key={sport.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={sport.label}
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        onChange({
+                          ...filters,
+                          sport: selected ? undefined : sport.key,
+                        })
+                      }
+                      style={({ pressed }) => [
+                        styles.roundButton,
+                        {
+                          backgroundColor: selected ? colors.primary : colors.surface,
+                          borderColor: selected ? colors.primary : colors.border,
+                          borderRadius: radius.full,
+                          opacity: pressed ? 0.85 : 1,
+                          ...subtleShadow,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={sportIcon(sport.key)}
+                        size={21}
+                        color={selected ? colors.onPrimary : colors.text}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </>
+            ) : null}
           </ScrollView>
         ) : null}
 
@@ -268,7 +384,8 @@ export function MapExplorer({
               {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
-                borderRadius: radius.md,
+                borderRadius: radius.lg,
+                ...softShadow,
               },
             ]}
           >
@@ -277,91 +394,34 @@ export function MapExplorer({
         ) : null}
       </View>
 
-      <View
-        pointerEvents="box-none"
-        style={[styles.bottomOverlay, { padding: spacing.md, gap: spacing.sm }]}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Ma position"
+        onPress={locate}
+        style={({ pressed }) => [
+          styles.locateButton,
+          {
+            bottom: locateBottom,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderRadius: radius.full,
+            opacity: pressed ? 0.85 : 1,
+            ...softShadow,
+          },
+        ]}
       >
-        {selectedFeature ? (
-          <Card style={{ gap: spacing.xs }}>
-            <View style={styles.previewHeader}>
-              <Text style={[typography.subtitle, { color: colors.text, flex: 1 }]}>
-                {selectedFeature.properties.name}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Fermer l'aperçu"
-                onPress={closePreview}
-                hitSlop={12}
-                style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Text style={[typography.subtitle, { color: colors.textMuted }]}>×</Text>
-              </Pressable>
-            </View>
-            <Text style={[typography.body, { color: colors.textMuted }]}>
-              {sportLabel(selectedFeature.properties.primary_sport)}
-              {selectedFeature.properties.type_famille
-                ? ` · ${selectedFeature.properties.type_famille}`
-                : ''}
-              {selectedFeature.properties.city_name
-                ? ` · ${selectedFeature.properties.city_name}`
-                : ''}
-            </Text>
-            <Text style={[typography.caption, { color: colors.textMuted }]}>
-              {[
-                formatNature(selectedFeature.properties.nature),
-                formatAccessFree(selectedFeature.properties.access_free),
-              ]
-                .filter((value): value is string => Boolean(value))
-                .join(' · ')}
-            </Text>
-            <Button
-              label="Voir la fiche"
-              onPress={() => router.push(`/place/${selectedFeature.properties.id}`)}
-            />
-          </Card>
-        ) : null}
+        <Ionicons name="locate-outline" size={23} color={colors.text} />
+      </Pressable>
 
-        {showLegend && legendVisible && meta && meta.sports.length > 0 ? (
-          <View
-            style={[
-              styles.legend,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radius.md,
-                padding: spacing.sm,
-              },
-            ]}
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {meta.sports.map((sport) => (
-                <View key={sport.key} style={styles.legendItem}>
-                  <View
-                    style={[
-                      styles.legendDot,
-                      { backgroundColor: sportColors[sport.key] ?? sportColors.autre },
-                    ]}
-                  />
-                  <Text style={[typography.caption, { color: colors.text }]}>{sport.label}</Text>
-                </View>
-              ))}
-            </ScrollView>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Masquer la légende"
-              onPress={() => setLegendVisible(false)}
-              hitSlop={12}
-              style={styles.legendClose}
-            >
-              <Text style={[typography.caption, { color: colors.textMuted }]}>Masquer</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+      {selectedFeature ? (
+        <PlaceSheet
+          key={selectedFeature.properties.id}
+          placeId={selectedFeature.properties.id}
+          summary={selectedFeature.properties}
+          meta={meta}
+          onClose={closePreview}
+        />
+      ) : null}
 
       <FilterSheet
         visible={filterSheetOpen}
@@ -390,20 +450,36 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
-  bottomOverlay: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-  },
-  searchBox: {
-    borderWidth: 1,
-  },
-  row: {
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
+  },
+  searchPillWrap: {
+    flex: 1,
+  },
+  roundButton: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  badge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   chipsRow: {
     flexDirection: 'row',
@@ -413,31 +489,15 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     borderWidth: 1,
+    overflow: 'hidden',
   },
-  previewHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  legend: {
-    flexDirection: 'row',
+  locateButton: {
+    position: 'absolute',
+    right: 16,
+    width: 48,
+    height: 48,
     alignItems: 'center',
-    borderWidth: 1,
-    gap: 8,
-    maxHeight: 64,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  legendDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  legendClose: {
-    minHeight: 44,
     justifyContent: 'center',
+    borderWidth: 1,
   },
 });
