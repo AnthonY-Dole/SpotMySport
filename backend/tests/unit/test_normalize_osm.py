@@ -1,0 +1,174 @@
+from typing import Any
+
+from app.ingestion.normalize import normalize_osm_element
+
+
+def test_normalize_pitch_node_with_sport() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 1,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {
+            "leisure": "pitch",
+            "sport": "soccer",
+            "name": "Stade Municipal",
+            "fee": "no",
+            "wheelchair": "limited",
+            "addr:housenumber": "12",
+            "addr:street": "Rue du Stade",
+            "addr:postcode": "69001",
+            "addr:city": "Lyon",
+            "website": "https://example.org",
+            "opening_hours": "Mo-Fr 08:00-20:00",
+        },
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.source == "osm"
+    assert item.source_id == "node/1"
+    assert item.name == "Stade Municipal"
+    assert item.site_name is None
+    assert item.primary_sport == "football"
+    assert item.sports == ("football",)
+    assert item.raw_activities == ("soccer",)
+    assert item.type_name == "pitch"
+    assert item.type_famille == "Terrain de sports"
+    assert item.nature is None
+    assert item.lat == 45.75
+    assert item.lon == 4.85
+    assert item.access_free is True
+    assert item.wheelchair is None
+    assert item.address == "12 Rue du Stade"
+    assert item.postal_code == "69001"
+    assert item.city_name == "Lyon"
+    assert item.city_code is None
+    assert item.department_code == "69"
+    assert item.region_code is None
+    assert item.region_name is None
+    assert item.website == "https://example.org"
+    assert item.phone is None
+    assert item.opening_hours == "Mo-Fr 08:00-20:00"
+    assert item.description is None
+    assert item.features == {}
+    assert item.dimensions == {}
+    assert item.is_active is True
+    assert item.source_updated_at is None
+
+
+def test_normalize_way_uses_center_and_leisure_mapping() -> None:
+    element: dict[str, Any] = {
+        "type": "way",
+        "id": 42,
+        "center": {"lat": 45.7, "lon": 4.8},
+        "tags": {"leisure": "skatepark", "name": "Skate Park"},
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.source_id == "way/42"
+    assert item.lat == 45.7
+    assert item.lon == 4.8
+    assert item.type_famille == "Skatepark"
+    assert item.primary_sport == "autre"
+    assert item.sports == ("autre",)
+
+
+def test_normalize_relation_and_indoor_access_fields() -> None:
+    element: dict[str, Any] = {
+        "type": "relation",
+        "id": 7,
+        "center": {"lat": 48.85, "lon": 2.35},
+        "tags": {
+            "leisure": "sports_centre",
+            "sport": "swimming;fitness",
+            "name": "Centre Aquatique",
+            "indoor": "yes",
+            "access": "private",
+            "fee": "yes",
+            "wheelchair": "yes",
+            "phone": "+33 1 23 45 67 89",
+            "description": "Centre récent",
+            "addr:city": "Paris",
+            "addr:postcode": "75001",
+        },
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.source_id == "relation/7"
+    assert item.primary_sport == "natation"
+    assert item.sports == ("natation", "fitness")
+    assert item.raw_activities == ("swimming", "fitness")
+    assert item.type_famille == "Complexe sportif"
+    assert item.nature == "interieur"
+    assert item.access_free is False
+    assert item.access_public is False
+    assert item.wheelchair is True
+    assert item.phone == "+33 1 23 45 67 89"
+    assert item.description == "Centre récent"
+    assert item.address is None
+    assert item.department_code == "75"
+
+
+def test_normalize_skips_unnamed_element() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 1,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {"leisure": "pitch", "sport": "soccer"},
+    }
+    assert normalize_osm_element(element) is None
+
+
+def test_normalize_skips_sport_only_without_mapped_sport() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 2,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {"sport": "bowling", "name": "Bowling"},
+    }
+    assert normalize_osm_element(element) is None
+
+
+def test_normalize_skips_leisure_park_without_mapped_sport() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 3,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {"leisure": "park", "name": "Parc"},
+    }
+    assert normalize_osm_element(element) is None
+
+
+def test_normalize_skips_missing_or_invalid_coordinates() -> None:
+    no_center: dict[str, Any] = {
+        "type": "way",
+        "id": 3,
+        "tags": {"leisure": "pitch", "sport": "soccer", "name": "Terrain"},
+    }
+    invalid: dict[str, Any] = {
+        "type": "node",
+        "id": 4,
+        "lat": 200.0,
+        "lon": 4.85,
+        "tags": {"leisure": "pitch", "sport": "soccer", "name": "Terrain"},
+    }
+    assert normalize_osm_element(no_center) is None
+    assert normalize_osm_element(invalid) is None
+
+
+def test_normalize_pitch_without_sport_keeps_autre() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 5,
+        "lat": 43.3,
+        "lon": 5.4,
+        "tags": {"leisure": "pitch", "name": "Terrain"},
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.primary_sport == "autre"
+    assert item.sports == ("autre",)
+    assert item.raw_activities == ()

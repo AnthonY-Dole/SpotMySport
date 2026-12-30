@@ -1,0 +1,92 @@
+import json
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.config import get_settings
+
+settings = get_settings()
+
+LEISURE_TYPES = (
+    "pitch",
+    "sports_centre",
+    "stadium",
+    "swimming_pool",
+    "track",
+    "fitness_station",
+    "skatepark",
+    "climbing",
+    "sports_hall",
+)
+
+
+class OverpassError(RuntimeError):
+    pass
+
+
+def build_department_query(dep_code: str) -> str:
+    leisure_regex = "^(" + "|".join(LEISURE_TYPES) + ")$"
+    return (
+        "[out:json][timeout:180]; "
+        f'area["boundary"="administrative"]["admin_level"="6"]["ref:INSEE"="{dep_code}"]->.a; '
+        f'( nwr["leisure"~"{leisure_regex}"](area.a); nwr["sport"](area.a); ); '
+        "out center tags;"
+    )
+
+
+def osm_cache_path(cache_dir: Path, dep_code: str) -> Path:
+    return cache_dir / "osm" / f"dep_{dep_code}.json"
+
+
+def fetch_department(
+    dep_code: str,
+    cache_dir: Path,
+    *,
+    force: bool = False,
+    client: httpx.Client | None = None,
+    max_attempts: int = 3,
+) -> dict[str, Any]:
+    path = osm_cache_path(cache_dir, dep_code)
+    if path.exists() and not force:
+        return json.loads(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+    query = build_department_query(dep_code)
+    headers = {"User-Agent": settings.user_agent}
+    owns_client = client is None
+    http_client = client or httpx.Client(headers=headers, timeout=200.0)
+    try:
+        for attempt in range(max_attempts):
+            try:
+                response = http_client.post(
+                    settings.overpass_url, data={"data": query}, headers=headers, timeout=200.0
+                )
+            except httpx.TransportError as exc:
+                if attempt + 1 >= max_attempts:
+                    raise OverpassError(f"Overpass request failed for {dep_code}: {exc}") from exc
+                time.sleep(2**attempt)
+                continue
+            if response.status_code == 200:
+                payload: dict[str, Any] = response.json()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                temp_path = path.with_suffix(".json.part")
+                temp_path.write_text(json.dumps(payload), encoding="utf-8")
+                os.replace(temp_path, path)
+                return payload
+            if response.status_code == 429 or response.status_code >= 500:
+                if attempt + 1 >= max_attempts:
+                    raise OverpassError(f"Overpass returned {response.status_code} for {dep_code}")
+                time.sleep(2**attempt)
+                continue
+            raise OverpassError(f"Overpass returned {response.status_code} for {dep_code}")
+        raise OverpassError(f"Overpass request failed for {dep_code}")
+    finally:
+        if owns_client:
+            http_client.close()
+
+
+def iter_elements(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    yield from payload.get("elements", [])
