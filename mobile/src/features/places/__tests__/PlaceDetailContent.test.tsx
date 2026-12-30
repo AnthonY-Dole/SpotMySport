@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import type { Meta, PlaceDetail } from '@/api/types';
 import { PlaceDetailContent } from '@/features/places/PlaceDetailContent';
+import { directionsUrls } from '@/lib/directions';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 const meta: Meta = {
@@ -64,10 +65,14 @@ function makePlace(overrides: Partial<PlaceDetail> = {}): PlaceDetail {
   };
 }
 
-function renderDetail(place: PlaceDetail, detailMeta: Meta | null = meta) {
+function renderDetail(
+  place: PlaceDetail,
+  detailMeta: Meta | null = meta,
+  props: { embedded?: boolean; onClose?: () => void } = {},
+) {
   return render(
     <ThemeProvider>
-      <PlaceDetailContent place={place} meta={detailMeta} />
+      <PlaceDetailContent place={place} meta={detailMeta} {...props} />
     </ThemeProvider>,
   );
 }
@@ -101,6 +106,7 @@ test('renders only the header and sources for a minimal place', async () => {
     'Accès',
     'Nature',
     'Type',
+    'Photos',
   ]) {
     expect(screen.queryByText(hidden)).toBeNull();
   }
@@ -201,4 +207,39 @@ test('shows site_name only once when it equals name', async () => {
   await renderDetail(makePlace({ name: 'Gymnase', site_name: 'Gymnase' }));
 
   expect(screen.getAllByText('Gymnase')).toHaveLength(1);
+});
+
+test('embedded mode skips the hero and keeps the close action', async () => {
+  const onClose = jest.fn();
+  await renderDetail(makePlace(), meta, { embedded: true, onClose });
+
+  expect(screen.queryByTestId('place-hero')).toBeNull();
+  expect(screen.getAllByText('Terrain de football').length).toBeGreaterThan(0);
+  await fireEvent.press(screen.getByRole('button', { name: 'Fermer' }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+test('shows the photo carousel only when photos are provided', async () => {
+  await renderDetail(
+    makePlace({
+      photos: ['https://example.org/a.jpg', 'https://example.org/b.jpg'],
+    }),
+  );
+
+  expect(screen.getByText('Photos')).toBeTruthy();
+  expect(screen.getByLabelText('Photo 1')).toBeTruthy();
+  expect(screen.getByLabelText('Photo 2')).toBeTruthy();
+});
+
+test('navigates with the platform maps URL', async () => {
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  const place = makePlace({ name: "Stade de l'Est" });
+  await renderDetail(place, meta, { embedded: true });
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Naviguer vers ce lieu' }));
+
+  expect(openURL).toHaveBeenCalledWith(
+    directionsUrls({ lat: place.lat, lon: place.lon, name: place.name }, Platform.OS).primary,
+  );
+  openURL.mockRestore();
 });

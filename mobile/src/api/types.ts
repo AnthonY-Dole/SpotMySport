@@ -62,6 +62,7 @@ export type PlaceDetail = PlaceSummary & {
   features: Record<string, unknown>;
   dimensions: Record<string, unknown>;
   sources: PlaceSource[];
+  photos?: string[];
   updated_at: string;
 };
 
@@ -80,6 +81,7 @@ export type MapPlaceProperties = {
   id: number;
   name: string;
   primary_sport: string;
+  sport_label?: string;
   type_famille: string | null;
   access_free: boolean | null;
   nature: Nature | null;
