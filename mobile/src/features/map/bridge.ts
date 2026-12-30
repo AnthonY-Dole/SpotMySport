@@ -7,6 +7,7 @@ export type RnToMapMessage =
   | { type: 'setData'; data: MapCollection }
   | { type: 'setUserLocation'; lat: number; lon: number }
   | { type: 'flyTo'; lat: number; lon: number; zoom?: number }
+  | { type: 'focusPlace'; lat: number; lon: number }
   | { type: 'setSelected'; id: number | null };
 
 export type MapToRnMessage =

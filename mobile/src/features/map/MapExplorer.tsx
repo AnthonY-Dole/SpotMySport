@@ -55,7 +55,7 @@ export function MapExplorer({
   showFilterButton = true,
 }: MapExplorerProps) {
   const { theme } = useTheme();
-  const { colors, spacing, radius, typography } = theme;
+  const { colors, spacing, radius } = theme;
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const mapRef = useRef<MapHandle>(null);
@@ -194,6 +194,13 @@ export function MapExplorer({
         selectedIdRef.current = message.id;
         setSelectedFeature(feature ?? null);
         mapRef.current?.send({ type: 'setSelected', id: message.id });
+        if (feature) {
+          mapRef.current?.send({
+            type: 'focusPlace',
+            lat: feature.geometry.coordinates[1],
+            lon: feature.geometry.coordinates[0],
+          });
+        }
         break;
       }
       case 'clusterPress': {

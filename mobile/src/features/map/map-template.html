@@ -14,22 +14,25 @@
         padding: 0;
         width: 100%;
         height: 100%;
-        background: #f1f5f9;
+        background: #f2ede4;
       }
       body {
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       }
       #attribution-note {
         position: absolute;
-        right: 6px;
-        bottom: 6px;
+        right: 10px;
+        bottom: 96px;
         z-index: 2;
-        background: rgba(255, 255, 255, 0.85);
-        color: #334155;
+        background: rgba(255, 255, 255, 0.9);
+        color: #6a6157;
         font-size: 10px;
-        padding: 2px 6px;
-        border-radius: 4px;
+        padding: 2px 7px;
+        border-radius: 8px;
         pointer-events: none;
+      }
+      .maplibregl-ctrl-attrib {
+        display: none;
       }
     </style>
   </head>
@@ -46,10 +49,461 @@
         var STYLE_DARK = __STYLE_DARK__;
         var FALLBACK_COLOR = '#6B7280';
         var EMPTY_COLLECTION = { type: 'FeatureCollection', features: [] };
+        var SHORT_LABELS = {
+          football: 'Foot',
+          basketball: 'Basket',
+          tennis: 'Tennis',
+          rugby: 'Rugby',
+          handball: 'Hand',
+          volleyball: 'Volley',
+          badminton: 'Badminton',
+          tennis_de_table: 'Ping-pong',
+          natation: 'Natation',
+          athletisme: 'Athlé',
+          escalade: 'Escalade',
+          skatepark: 'Skate',
+          fitness: 'Fitness',
+          street_workout: 'Street',
+          multisports: 'Multi-sports',
+          cyclisme: 'Vélo',
+          sports_combat: 'Combat',
+          sports_nautiques: 'Nautique',
+          tir: 'Tir',
+          equitation: 'Équitation',
+          golf: 'Golf',
+          autre: 'Sport',
+        };
+
+        var PALETTES = {
+          light: {
+            background: '#F2EDE4',
+            water: '#9FD4D6',
+            waterLabel: '#4F878A',
+            park: '#BFD9A2',
+            wood: '#B4CF98',
+            sand: '#EDE3CD',
+            snow: '#EEF3F2',
+            residential: '#F2EDE4',
+            commercial: '#EEE6DA',
+            industrial: '#E8DFD2',
+            school: '#EBE2D4',
+            hospital: '#F0E3DC',
+            cemetery: '#CBDDBB',
+            building: '#E6DCCE',
+            buildingTop: '#F0E7DB',
+            road: '#FFFFFF',
+            roadMinor: '#FCF9F4',
+            path: '#E9DFD1',
+            casing: '#E0D4C5',
+            rail: '#D6CCBF',
+            label: '#6A6157',
+            labelHalo: '#F2EDE4',
+            clusterBg: '#0F6B4F',
+            clusterText: '#FFFFFF',
+            clusterStroke: '#FFFFFF',
+            markerBg: '#FFFFFF',
+            markerBorder: '#E2DACE',
+            markerText: '#233029',
+            selectedBg: '#D97B2E',
+            selectedText: '#FFFFFF',
+            selectedDot: '#FFFFFF',
+            attributionBg: 'rgba(255,255,255,0.9)',
+            attributionText: '#6A6157',
+            user: '#0F6B4F',
+          },
+          dark: {
+            background: '#0F1613',
+            water: '#1D3A3C',
+            waterLabel: '#7FB1B0',
+            park: '#243D2A',
+            wood: '#1E3525',
+            sand: '#2F2B22',
+            snow: '#202725',
+            residential: '#0F1613',
+            commercial: '#161E19',
+            industrial: '#1B231D',
+            school: '#1D231C',
+            hospital: '#241A16',
+            cemetery: '#1C2B20',
+            building: '#202A23',
+            buildingTop: '#2A342C',
+            road: '#354039',
+            roadMinor: '#2C3630',
+            path: '#38423B',
+            casing: '#1E2620',
+            rail: '#2B342E',
+            label: '#B8B0A5',
+            labelHalo: '#0F1613',
+            clusterBg: '#EDE9DF',
+            clusterText: '#14201A',
+            clusterStroke: '#0F1613',
+            markerBg: '#1B2520',
+            markerBorder: '#34423A',
+            markerText: '#EEF5F1',
+            selectedBg: '#E8A15D',
+            selectedText: '#1B140C',
+            selectedDot: '#1B140C',
+            attributionBg: 'rgba(22,32,27,0.9)',
+            attributionText: '#B8B0A5',
+            user: '#52C690',
+          },
+        };
 
         function post(message) {
           if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
             window.ReactNativeWebView.postMessage(JSON.stringify(message));
+          }
+        }
+
+        var currentStyleUrl = STYLE_LIGHT;
+        var currentScheme = 'light';
+        var currentPalette = PALETTES.light;
+        var latestData = EMPTY_COLLECTION;
+        var selectedId = null;
+        var userLocation = null;
+
+        var map = new maplibregl.Map({
+          container: 'map',
+          style: STYLE_LIGHT,
+          center: [2.5, 46.5],
+          zoom: 6,
+          attributionControl: false,
+        });
+
+        function tryPaint(layerId, property, value) {
+          try {
+            if (map.getLayer(layerId)) {
+              map.setPaintProperty(layerId, property, value);
+            }
+          } catch (error) {
+            // Older or custom styles may not expose every layer property.
+          }
+        }
+
+        function tryLayout(layerId, property, value) {
+          try {
+            if (map.getLayer(layerId)) {
+              map.setLayoutProperty(layerId, property, value);
+            }
+          } catch (error) {
+            // Ignore layers that reject a layout change.
+          }
+        }
+
+        function applyBasemap() {
+          var p = currentPalette;
+          if (!map.getStyle()) return;
+          var layers;
+          try {
+            layers = map.getStyle().layers || [];
+          } catch (error) {
+            return;
+          }
+          layers.forEach(function (layer) {
+            var id = layer.id || '';
+            var type = layer.type;
+            if (
+              id.indexOf('poi_') === 0 ||
+              id === 'road_oneway' ||
+              id.indexOf('highway-shield') === 0 ||
+              id.indexOf('highway-name') === 0 ||
+              id === 'airport' ||
+              id === 'ferry' ||
+              id === 'label_other' ||
+              id.indexOf('label_state') === 0 ||
+              id.indexOf('label_country') === 0 ||
+              id.indexOf('water_name') === 0 ||
+              id === 'waterway_line_label'
+            ) {
+              tryLayout(id, 'visibility', 'none');
+              return;
+            }
+            if (id === 'background' && type === 'background') {
+              tryPaint(id, 'background-color', p.background);
+              return;
+            }
+            if (type === 'fill') {
+              if (id === 'water' || id === 'water-intermittent') {
+                tryPaint(id, 'fill-color', p.water);
+              } else if (id.indexOf('landuse-residential') === 0 || id.indexOf('landuse-suburb') === 0) {
+                tryPaint(id, 'fill-color', p.residential);
+              } else if (id.indexOf('landuse-commercial') === 0) {
+                tryPaint(id, 'fill-color', p.commercial);
+              } else if (
+                id.indexOf('landuse-industrial') === 0 ||
+                id.indexOf('landuse-railway') === 0
+              ) {
+                tryPaint(id, 'fill-color', p.industrial);
+              } else if (id.indexOf('landuse-school') === 0) {
+                tryPaint(id, 'fill-color', p.school);
+              } else if (id.indexOf('landuse-hospital') === 0) {
+                tryPaint(id, 'fill-color', p.hospital);
+              } else if (id.indexOf('landuse-cemetery') === 0) {
+                tryPaint(id, 'fill-color', p.cemetery);
+              } else if (
+                id === 'park' ||
+                id === 'landcover-grass' ||
+                id === 'landcover-grass-park'
+              ) {
+                tryPaint(id, 'fill-color', p.park);
+              } else if (id === 'landcover-wood') {
+                tryPaint(id, 'fill-color', p.wood);
+              } else if (id === 'landcover-sand') {
+                tryPaint(id, 'fill-color', p.sand);
+              } else if (id === 'landcover-glacier') {
+                tryPaint(id, 'fill-color', p.snow);
+              } else if (id === 'building' || id === 'building-top') {
+                tryPaint(id, 'fill-color', id === 'building' ? p.building : p.buildingTop);
+              }
+              return;
+            }
+            if (type === 'line') {
+              if (id.indexOf('waterway') === 0) {
+                tryPaint(id, 'line-color', p.water);
+              } else if (id.indexOf('railway') === 0) {
+                tryPaint(id, 'line-color', p.rail);
+              } else if (id.indexOf('casing') !== -1) {
+                tryPaint(id, 'line-color', p.casing);
+              } else if (
+                id.indexOf('highway') === 0 ||
+                id.indexOf('tunnel') === 0 ||
+                id.indexOf('bridge') === 0 ||
+                id === 'road'
+              ) {
+                var color = p.road;
+                if (id.indexOf('path') !== -1) color = p.path;
+                else if (id.indexOf('minor') !== -1) color = p.roadMinor;
+                tryPaint(id, 'line-color', color);
+              }
+              return;
+            }
+            if (type === 'symbol') {
+              if (id.indexOf('water') === 0) {
+                tryPaint(id, 'text-color', p.waterLabel);
+                tryPaint(id, 'text-halo-color', p.labelHalo);
+              } else {
+                tryPaint(id, 'text-color', p.label);
+                tryPaint(id, 'text-halo-color', p.labelHalo);
+              }
+              return;
+            }
+            if (type === 'circle') {
+              if (id === 'clusters-layer') {
+                tryPaint(id, 'circle-color', p.clusterBg);
+                tryPaint(id, 'circle-stroke-color', p.clusterStroke);
+              } else if (id === 'user-location-layer') {
+                tryPaint(id, 'circle-color', p.user);
+              }
+            }
+          });
+          document.body.style.background = p.background;
+          if (map.getLayer('clusters-count')) {
+            tryPaint('clusters-count', 'text-color', p.clusterText);
+          }
+          var note = document.getElementById('attribution-note');
+          if (note) {
+            note.style.background = p.attributionBg;
+            note.style.color = p.attributionText;
+          }
+        }
+
+        function drawGlyph(ctx, sport, cx, cy) {
+          var line = 1.7;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.lineWidth = line;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (sport === 'natation' || sport === 'sports_nautiques') {
+            [-3, 1].forEach(function (offset) {
+              ctx.beginPath();
+              ctx.moveTo(cx - 6, cy + offset + 1);
+              ctx.quadraticCurveTo(cx - 3, cy + offset - 2, cx, cy + offset + 1);
+              ctx.quadraticCurveTo(cx + 3, cy + offset + 4, cx + 6, cy + offset + 1);
+              ctx.stroke();
+            });
+            return;
+          }
+          if (sport === 'escalade') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 6, cy + 5);
+            ctx.lineTo(cx - 1, cy - 5);
+            ctx.lineTo(cx + 2, cy + 1);
+            ctx.lineTo(cx + 4, cy - 2);
+            ctx.lineTo(cx + 7, cy + 5);
+            ctx.closePath();
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'athletisme') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 5, cy + 4);
+            ctx.lineTo(cx, cy);
+            ctx.lineTo(cx - 2, cy - 5);
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + 6, cy - 2);
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'cyclisme') {
+            ctx.beginPath();
+            ctx.arc(cx - 4, cy + 2, 2.6, 0, Math.PI * 2);
+            ctx.arc(cx + 4, cy + 2, 2.6, 0, Math.PI * 2);
+            ctx.moveTo(cx - 4, cy + 2);
+            ctx.lineTo(cx - 1, cy - 3);
+            ctx.lineTo(cx + 4, cy - 3);
+            ctx.lineTo(cx + 4, cy + 2);
+            ctx.moveTo(cx - 1, cy - 3);
+            ctx.lineTo(cx + 1, cy + 2);
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'fitness' || sport === 'street_workout') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 6, cy);
+            ctx.lineTo(cx + 6, cy);
+            ctx.moveTo(cx - 5, cy - 4);
+            ctx.lineTo(cx - 5, cy + 4);
+            ctx.moveTo(cx + 5, cy - 4);
+            ctx.lineTo(cx + 5, cy + 4);
+            ctx.moveTo(cx - 2, cy - 3);
+            ctx.lineTo(cx - 2, cy + 3);
+            ctx.moveTo(cx + 2, cy - 3);
+            ctx.lineTo(cx + 2, cy + 3);
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'tir') {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+          }
+          if (sport === 'golf') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 3, cy + 5);
+            ctx.lineTo(cx - 3, cy - 6);
+            ctx.lineTo(cx + 5, cy - 3);
+            ctx.lineTo(cx - 3, cy);
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'skatepark') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 6, cy + 1);
+            ctx.quadraticCurveTo(cx, cy + 4, cx + 6, cy + 1);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx - 3, cy + 5, 1.3, 0, Math.PI * 2);
+            ctx.arc(cx + 3, cy + 5, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+          }
+          if (sport === 'sports_combat' || sport === 'equitation') {
+            ctx.beginPath();
+            ctx.moveTo(cx - 5, cy - 5);
+            ctx.lineTo(cx + 5, cy + 5);
+            ctx.moveTo(cx + 5, cy - 5);
+            ctx.lineTo(cx - 5, cy + 5);
+            ctx.stroke();
+            return;
+          }
+          if (sport === 'multisports') {
+            [-3, 3].forEach(function (x) {
+              [-3, 3].forEach(function (y) {
+                ctx.beginPath();
+                ctx.arc(cx + x, cy + y, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+              });
+            });
+            return;
+          }
+          if (sport === 'autre') {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx, cy, 1.4, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+          }
+          ctx.beginPath();
+          ctx.arc(cx, cy, 5.6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          if (sport === 'football') {
+            ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (sport === 'basketball') {
+            ctx.moveTo(cx - 5.6, cy);
+            ctx.lineTo(cx + 5.6, cy);
+            ctx.moveTo(cx, cy - 5.6);
+            ctx.lineTo(cx, cy + 5.6);
+            ctx.stroke();
+          } else if (sport === 'tennis') {
+            ctx.arc(cx - 4.5, cy, 5, -0.9, 0.9);
+            ctx.stroke();
+          } else {
+            ctx.arc(cx, cy, 5.6, -0.9, 0.9);
+            ctx.stroke();
+          }
+        }
+
+        function drawMarkerImage(sport, selected) {
+          var id = 'marker-' + sport + (selected ? '-selected' : '');
+          if (map.hasImage && map.hasImage(id)) return;
+          var color = SPORT_COLORS[sport] || FALLBACK_COLOR;
+          var p = currentPalette;
+          var ratio = 2;
+          var width = selected ? 36 : 31;
+          var height = selected ? 44 : 38;
+          var cx = width / 2;
+          var r = selected ? 12.5 : 10.8;
+          var cy = r + 3;
+          var tipY = height - 2;
+          var canvas = document.createElement('canvas');
+          canvas.width = width * ratio;
+          canvas.height = height * ratio;
+          var ctx = canvas.getContext('2d');
+          ctx.scale(ratio, ratio);
+          var a = Math.PI * 0.28;
+          ctx.beginPath();
+          ctx.moveTo(cx, tipY);
+          ctx.lineTo(cx + r * Math.cos(Math.PI - a), cy + r * Math.sin(Math.PI - a));
+          ctx.arc(cx, cy, r, Math.PI - a, a + Math.PI * 2, false);
+          ctx.closePath();
+          ctx.shadowColor = 'rgba(15, 42, 30, 0.24)';
+          ctx.shadowBlur = 4;
+          ctx.shadowOffsetY = 2;
+          ctx.fillStyle = selected ? p.selectedBg : color;
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+          ctx.lineWidth = selected ? 2.5 : 2;
+          ctx.strokeStyle = p.selectedStroke || '#FFFFFF';
+          ctx.stroke();
+          var glyphColor = selected ? p.selectedText : '#FFFFFF';
+          var oldStroke = ctx.strokeStyle;
+          ctx.strokeStyle = glyphColor;
+          ctx.fillStyle = glyphColor;
+          drawGlyph(ctx, sport, cx, cy);
+          ctx.strokeStyle = oldStroke;
+          var data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          map.addImage(id, data, { pixelRatio: ratio });
+        }
+
+        function ensureMarkerImages() {
+          Object.keys(SPORT_COLORS).forEach(function (sport) {
+            drawMarkerImage(sport, false);
+            drawMarkerImage(sport, true);
+          });
+          if (!SPORT_COLORS.autre) {
+            drawMarkerImage('autre', false);
+            drawMarkerImage('autre', true);
           }
         }
 
@@ -62,21 +516,19 @@
           return expression;
         }
 
-        var map = new maplibregl.Map({
-          container: 'map',
-          style: STYLE_LIGHT,
-          center: [2.5, 46.5],
-          zoom: 5,
-          attributionControl: false,
-        });
-        map.addControl(new maplibregl.AttributionControl({ compact: true }));
-
-        var currentStyleUrl = STYLE_LIGHT;
-        var latestData = EMPTY_COLLECTION;
-        var selectedId = null;
-        var userLocation = null;
+        function markerImageExpression(selected) {
+          var suffix = selected ? '-selected' : '';
+          var expression = ['match', ['get', 'primary_sport']];
+          Object.keys(SPORT_COLORS).forEach(function (key) {
+            expression.push(key, 'marker-' + key + suffix);
+          });
+          expression.push('marker-autre' + suffix);
+          return expression;
+        }
 
         function ensureLayers() {
+          var p = currentPalette;
+          ensureMarkerImages();
           if (!map.getSource('spots')) {
             map.addSource('spots', { type: 'geojson', data: latestData });
           } else {
@@ -94,18 +546,18 @@
                   ['linear'],
                   ['get', 'count'],
                   1,
-                  14,
+                  11,
                   50,
-                  20,
+                  13,
                   500,
-                  28,
+                  16,
                   2000,
-                  36,
+                  20,
                 ],
-                'circle-color': sportColorExpression(),
-                'circle-stroke-color': '#ffffff',
+                'circle-color': p.clusterBg,
+                'circle-stroke-color': p.clusterStroke,
                 'circle-stroke-width': 2,
-                'circle-opacity': 0.9,
+                'circle-opacity': 0.96,
               },
             });
           }
@@ -116,39 +568,16 @@
               source: 'spots',
               filter: ['==', ['get', 'kind'], 'cluster'],
               layout: {
-                'text-field': ['to-string', ['get', 'count']],
-                'text-size': 12,
+                'text-field': [
+                  'case',
+                  ['>=', ['get', 'count'], 1000],
+                  ['concat', ['to-string', ['floor', ['/', ['get', 'count'], 1000]]], 'k'],
+                  ['to-string', ['get', 'count']],
+                ],
+                'text-size': 11,
                 'text-font': ['Noto Sans Bold'],
               },
-              paint: { 'text-color': '#ffffff' },
-            });
-          }
-          if (!map.getLayer('places-layer')) {
-            map.addLayer({
-              id: 'places-layer',
-              type: 'circle',
-              source: 'spots',
-              filter: ['==', ['get', 'kind'], 'place'],
-              paint: {
-                'circle-radius': 7,
-                'circle-color': sportColorExpression(),
-                'circle-stroke-color': '#ffffff',
-                'circle-stroke-width': 2,
-              },
-            });
-          }
-          if (!map.getLayer('selected-layer')) {
-            map.addLayer({
-              id: 'selected-layer',
-              type: 'circle',
-              source: 'spots',
-              filter: ['==', ['get', 'id'], -1],
-              paint: {
-                'circle-radius': 11,
-                'circle-color': sportColorExpression(),
-                'circle-stroke-color': '#0f172a',
-                'circle-stroke-width': 3,
-              },
+              paint: { 'text-color': p.clusterText },
             });
           }
           if (!map.getSource('user-location')) {
@@ -167,9 +596,38 @@
               source: 'user-location',
               paint: {
                 'circle-radius': 8,
-                'circle-color': '#2563eb',
-                'circle-stroke-color': '#ffffff',
+                'circle-color': p.user,
+                'circle-stroke-color': '#FFFFFF',
                 'circle-stroke-width': 3,
+              },
+            });
+          }
+          if (!map.getLayer('places-layer')) {
+            map.addLayer({
+              id: 'places-layer',
+              type: 'symbol',
+              source: 'spots',
+              filter: ['==', ['get', 'kind'], 'place'],
+              layout: {
+                'icon-image': markerImageExpression(false),
+                'icon-anchor': 'bottom',
+                'icon-allow-overlap': true,
+                'icon-ignore-placement': true,
+              },
+            });
+          }
+          if (!map.getLayer('selected-layer')) {
+            map.addLayer({
+              id: 'selected-layer',
+              type: 'symbol',
+              source: 'spots',
+              filter: ['all', ['==', ['get', 'kind'], 'place'], ['==', ['get', 'id'], -1]],
+              layout: {
+                'icon-image': markerImageExpression(true),
+                'icon-anchor': 'bottom',
+                'icon-allow-overlap': true,
+                'icon-ignore-placement': true,
+                'icon-offset': [0, -1],
               },
             });
           }
@@ -177,12 +635,20 @@
         }
 
         function applySelection() {
-          if (!map.getLayer('selected-layer')) return;
-          map.setFilter('selected-layer', [
-            'all',
-            ['==', ['get', 'kind'], 'place'],
-            ['==', ['get', 'id'], selectedId === null ? -1 : selectedId],
-          ]);
+          if (map.getLayer('places-layer')) {
+            map.setFilter('places-layer', [
+              'all',
+              ['==', ['get', 'kind'], 'place'],
+              ['!=', ['get', 'id'], selectedId === null ? -1 : selectedId],
+            ]);
+          }
+          if (map.getLayer('selected-layer')) {
+            map.setFilter('selected-layer', [
+              'all',
+              ['==', ['get', 'kind'], 'place'],
+              ['==', ['get', 'id'], selectedId === null ? -1 : selectedId],
+            ]);
+          }
         }
 
         function handleIncoming(raw) {
@@ -195,11 +661,15 @@
           if (!message || typeof message !== 'object') return;
           switch (message.type) {
             case 'setStyle': {
-              var nextStyle = message.scheme === 'dark' ? STYLE_DARK : STYLE_LIGHT;
+              var scheme = message.scheme === 'dark' ? 'dark' : 'light';
+              var nextStyle = scheme === 'dark' ? STYLE_DARK : STYLE_LIGHT;
+              currentScheme = scheme;
+              currentPalette = PALETTES[scheme];
               if (nextStyle !== currentStyleUrl) {
                 currentStyleUrl = nextStyle;
-                userLocation = null;
                 map.setStyle(nextStyle);
+              } else {
+                applyBasemap();
               }
               break;
             }
@@ -207,6 +677,7 @@
               latestData = message.data || EMPTY_COLLECTION;
               var source = map.getSource('spots');
               if (source) source.setData(latestData);
+              applySelection();
               break;
             }
             case 'setUserLocation': {
@@ -227,6 +698,21 @@
               });
               break;
             }
+            case 'focusPlace': {
+              var viewportHeight = window.innerHeight || 700;
+              map.easeTo({
+                center: [message.lon, message.lat],
+                zoom: Math.max(map.getZoom(), 14),
+                padding: {
+                  top: Math.min(170, Math.round(viewportHeight * 0.2)),
+                  bottom: Math.round(viewportHeight * 0.58),
+                  left: 0,
+                  right: 0,
+                },
+                duration: 500,
+              });
+              break;
+            }
             case 'setSelected': {
               selectedId = message.id === undefined ? null : message.id;
               applySelection();
@@ -236,57 +722,64 @@
         }
 
         map.on('load', function () {
+          applyBasemap();
           ensureLayers();
           post({ type: 'ready' });
         });
 
         map.on('style.load', function () {
+          applyBasemap();
           ensureLayers();
         });
 
-        map.on('idle', function () {
+        function emitCamera() {
           var bounds = map.getBounds();
+          // Backend expects an integer zoom within its clustering range; MapLibre reports decimals.
+          var zoom = Math.min(20, Math.max(3, Math.round(map.getZoom())));
           post({
             type: 'idle',
             bbox: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
-            zoom: map.getZoom(),
+            zoom: zoom,
           });
-        });
+        }
+        map.on('moveend', emitCamera);
+        map.on('idle', emitCamera);
 
-        map.on('click', 'clusters-layer', function (event) {
+        function onClusterClick(event) {
           if (!event.features || event.features.length === 0) return;
           var feature = event.features[0];
           var bounds = feature.properties.cell_bounds;
-          if (!bounds || bounds.length !== 4) return;
-          map.fitBounds(
-            [
-              [bounds[0], bounds[1]],
-              [bounds[2], bounds[3]],
-            ],
-            { padding: 40 },
-          );
-          post({ type: 'clusterPress', cell: feature.properties.cell, bbox: bounds });
-        });
+          map.easeTo({
+            center: feature.geometry.coordinates,
+            zoom: Math.min(Math.max(map.getZoom() + 4, 11), 15),
+            duration: 450,
+          });
+          post({
+            type: 'clusterPress',
+            cell: feature.properties.cell,
+            bbox: bounds || [0, 0, 0, 0],
+          });
+        }
 
-        map.on('click', 'places-layer', function (event) {
+        function onPlaceClick(event) {
           if (!event.features || event.features.length === 0) return;
           var id = event.features[0].properties.id;
           if (id !== undefined && id !== null) {
             post({ type: 'placePress', id: Number(id) });
           }
-        });
+        }
 
-        map.on('mouseenter', 'places-layer', function () {
-          map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'places-layer', function () {
-          map.getCanvas().style.cursor = '';
-        });
-        map.on('mouseenter', 'clusters-layer', function () {
-          map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'clusters-layer', function () {
-          map.getCanvas().style.cursor = '';
+        map.on('click', 'clusters-layer', onClusterClick);
+        map.on('click', 'places-layer', onPlaceClick);
+        map.on('click', 'selected-layer', onPlaceClick);
+
+        ['places-layer', 'selected-layer', 'clusters-layer'].forEach(function (layerId) {
+          map.on('mouseenter', layerId, function () {
+            map.getCanvas().style.cursor = 'pointer';
+          });
+          map.on('mouseleave', layerId, function () {
+            map.getCanvas().style.cursor = '';
+          });
         });
 
         function onMessage(event) {

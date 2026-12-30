@@ -52,5 +52,10 @@ describe('serializeRnMessage', () => {
       lon: 4.8,
       zoom: 14,
     });
+    expect(JSON.parse(serializeRnMessage({ type: 'focusPlace', lat: 45.7, lon: 4.8 }))).toEqual({
+      type: 'focusPlace',
+      lat: 45.7,
+      lon: 4.8,
+    });
   });
 });
