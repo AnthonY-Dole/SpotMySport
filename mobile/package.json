@@ -8,6 +8,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "build:map": "node scripts/build-map-html.mjs",
+    "postinstall": "npm run build:map",
     "prestart": "npm run build:map",
     "pretest": "npm run build:map",
     "pretypecheck": "npm run build:map",
