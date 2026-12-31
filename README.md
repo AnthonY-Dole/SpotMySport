@@ -2,9 +2,9 @@
 
 # SpotMySport
 
-**Trouve un terrain, une salle ou un spot pour bouger près de chez toi.**
+**Find a pitch, a gym or a place to play sport near you.**
 
-SpotMySport réunit les équipements sportifs français (Data ES + OpenStreetMap) dans une base PostGIS, une API FastAPI et une application mobile Expo.
+SpotMySport brings French sports facilities (Data ES + OpenStreetMap) together in a PostGIS database, a FastAPI backend and an Expo mobile app.
 
 [![CI](https://github.com/AnthonY-Dole/SpotMySport/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AnthonY-Dole/SpotMySport/actions/workflows/ci.yml)
 [![iOS build](https://github.com/AnthonY-Dole/SpotMySport/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/AnthonY-Dole/SpotMySport/actions/workflows/ios.yml)
