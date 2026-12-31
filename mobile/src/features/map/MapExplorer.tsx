@@ -2,20 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, fetchJson } from '@/api/client';
-import { useMeta } from '@/api/queries';
+import { useMeta, usePlaceSearch } from '@/api/queries';
 import type { MapCollection, MapPlaceFeature } from '@/api/types';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterSheet } from '@/components/FilterSheet';
@@ -24,12 +27,20 @@ import { MapWebView } from '@/features/map/MapWebView';
 import type { MapHandle } from '@/features/map/MapWebView';
 import type { Bbox, MapToRnMessage } from '@/features/map/bridge';
 import { PlaceSheet } from '@/features/map/PlaceSheet';
-import { getSheetMetrics } from '@/features/map/sheet-layout';
-import { activeFilterCount, filtersToParams } from '@/lib/filters';
+import { SpotCard } from '@/features/map/SpotCard';
+import { PlaceSuggestions } from '@/features/search/PlaceSuggestions';
+import type { SuggestionPlace } from '@/features/search/PlaceSuggestions';
+import {
+  activeFilterCount,
+  filtersForMapSuggestions,
+  filtersToMapParams,
+  filtersToParams,
+  filtersWithoutQuery,
+} from '@/lib/filters';
 import type { SearchFilters } from '@/lib/filters';
 import { sportShortLabel } from '@/lib/format';
 import { sportIcon } from '@/lib/sport-icons';
-import { softShadow, subtleShadow } from '@/theme/tokens';
+import { fonts, gradients, softShadow, subtleShadow } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Camera = { bbox: Bbox; zoom: number };
@@ -54,15 +65,16 @@ export function MapExplorer({
   showSportChips = true,
   showFilterButton = true,
 }: MapExplorerProps) {
-  const { theme } = useTheme();
-  const { colors, spacing, radius } = theme;
+  const { theme, toggle } = useTheme();
+  const { colors } = theme;
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const router = useRouter();
   const mapRef = useRef<MapHandle>(null);
   const latestDataRef = useRef<MapCollection | null>(null);
   const selectedIdRef = useRef<number | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersRef = useRef(filters);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
@@ -73,8 +85,13 @@ export function MapExplorer({
   const [mapReady, setMapReady] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
   const [selectedFeature, setSelectedFeature] = useState<MapPlaceFeature | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [searchText, setSearchText] = useState(filters.q ?? '');
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const trimmedSearch = searchText.trim();
+  const panelOpen = showSearchBar && searchFocused;
 
   function handleSearchText(text: string) {
     setSearchText(text);
@@ -90,12 +107,21 @@ export function MapExplorer({
     }, 300);
   }
 
+  function applySearch(text: string) {
+    const trimmed = text.trim();
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    setSearchFocused(false);
+    Keyboard.dismiss();
+    onChangeRef.current({ ...filtersRef.current, q: trimmed || undefined });
+  }
+
   const metaQuery = useMeta();
   const meta = metaQuery.data;
 
   const params = useMemo(
     () =>
-      filtersToParams(
+      filtersToMapParams(
         filters,
         camera ? { bbox: camera.bbox.join(','), zoom: camera.zoom } : undefined,
       ),
@@ -104,18 +130,40 @@ export function MapExplorer({
 
   const mapQuery = useQuery({
     queryKey: ['map', params],
-    enabled: camera !== null,
+    enabled: camera !== null && !panelOpen,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
     queryFn: ({ signal }) => fetchJson<MapCollection>('/places/map', params, { signal }),
   });
 
+  const visibleTotal = useMemo(
+    () =>
+      mapQuery.data?.features.reduce(
+        (total, feature) => total + (isPlaceFeature(feature) ? 1 : feature.properties.count),
+        0,
+      ) ?? 0,
+    [mapQuery.data],
+  );
+
+  const activeSuggestionFilters = filtersForMapSuggestions(
+    filters,
+    camera?.bbox ?? null,
+    trimmedSearch,
+  );
+  const suggestionQuery = usePlaceSearch(
+    { ...activeSuggestionFilters, q: trimmedSearch || undefined },
+    panelOpen && trimmedSearch.length >= 2,
+  );
+  const nearbyQuery = usePlaceSearch(
+    { ...activeSuggestionFilters, q: undefined },
+    panelOpen && trimmedSearch.length < 2,
+  );
+
   useEffect(() => {
     return () => {
-      if (idleTimerRef.current) {
-        clearTimeout(idleTimerRef.current);
-      }
-      if (searchTimerRef.current) {
-        clearTimeout(searchTimerRef.current);
-      }
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
     };
   }, []);
 
@@ -156,6 +204,7 @@ export function MapExplorer({
       } else {
         selectedIdRef.current = null;
         setSelectedFeature(null);
+        setDetailOpen(false);
         mapRef.current?.send({ type: 'setSelected', id: null });
       }
     }
@@ -166,7 +215,7 @@ export function MapExplorer({
     if (filters.lat === undefined || filters.lon === undefined) return;
     mapRef.current?.send({ type: 'setUserLocation', lat: filters.lat, lon: filters.lon });
     mapRef.current?.send({ type: 'flyTo', lat: filters.lat, lon: filters.lon, zoom: 14 });
-  }, [mapReady, theme.scheme, filters.lat, filters.lon]);
+  }, [mapReady, filters.lat, filters.lon]);
 
   const handleMessage = useCallback((message: MapToRnMessage) => {
     switch (message.type) {
@@ -175,14 +224,21 @@ export function MapExplorer({
         break;
       }
       case 'idle': {
-        if (idleTimerRef.current) {
-          clearTimeout(idleTimerRef.current);
-        }
+        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
         const nextCamera: Camera = { bbox: message.bbox, zoom: message.zoom };
         idleTimerRef.current = setTimeout(() => {
           idleTimerRef.current = null;
-          setCamera(nextCamera);
-        }, 250);
+          setCamera((current) => {
+            if (
+              current &&
+              current.zoom === nextCamera.zoom &&
+              current.bbox.every((value, index) => value === nextCamera.bbox[index])
+            ) {
+              return current;
+            }
+            return nextCamera;
+          });
+        }, 200);
         break;
       }
       case 'placePress': {
@@ -193,6 +249,9 @@ export function MapExplorer({
         );
         selectedIdRef.current = message.id;
         setSelectedFeature(feature ?? null);
+        setDetailOpen(false);
+        setSearchFocused(false);
+        Keyboard.dismiss();
         mapRef.current?.send({ type: 'setSelected', id: message.id });
         if (feature) {
           mapRef.current?.send({
@@ -212,6 +271,7 @@ export function MapExplorer({
   const closePreview = useCallback(() => {
     selectedIdRef.current = null;
     setSelectedFeature(null);
+    setDetailOpen(false);
     mapRef.current?.send({ type: 'setSelected', id: null });
   }, []);
 
@@ -226,8 +286,12 @@ export function MapExplorer({
         accuracy: Location.Accuracy.Balanced,
       });
       const { latitude, longitude } = position.coords;
-      mapRef.current?.send({ type: 'setUserLocation', lat: latitude, lon: longitude });
-      mapRef.current?.send({ type: 'flyTo', lat: latitude, lon: longitude, zoom: 14 });
+      onChangeRef.current({
+        ...filtersRef.current,
+        lat: latitude,
+        lon: longitude,
+        radiusKm: filtersRef.current.radiusKm ?? 10,
+      });
     } catch {
       Alert.alert('Localisation', 'Localisation indisponible. Réessayez.');
     }
@@ -239,188 +303,316 @@ export function MapExplorer({
       : "Impossible de charger les équipements de la zone.";
 
   const activeCount = activeFilterCount(filters);
-  const bottomClearance = insets.bottom + 76;
-  const sheetMetrics = getSheetMetrics(height, insets.top);
-  const locateBottom = selectedFeature
-    ? sheetMetrics.collapsedHeight + spacing.sm
-    : bottomClearance;
+  const resultCount = mapQuery.data ? (mapQuery.data.total ?? visibleTotal) : undefined;
+
+  const usingQuery = trimmedSearch.length >= 2;
+  const activeSuggestionQuery = usingQuery ? suggestionQuery : nearbyQuery;
+  const suggestionPlaces: SuggestionPlace[] = activeSuggestionQuery.data?.pages[0]?.items ?? [];
+  const suggestionTotal = activeSuggestionQuery.data?.pages[0]?.total ?? 0;
+  const suggestionLoading = activeSuggestionQuery.isFetching && !activeSuggestionQuery.data;
+
+  const selectSuggestion = (place: SuggestionPlace) => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    setSearchText('');
+    setSearchFocused(false);
+    Keyboard.dismiss();
+    onChangeRef.current(filtersWithoutQuery(filtersRef.current));
+    mapRef.current?.send({ type: 'flyTo', lat: place.lat, lon: place.lon, zoom: 15 });
+  };
+
+  const seeAllSuggestions = () => {
+    setSearchFocused(false);
+    Keyboard.dismiss();
+    router.push({
+      pathname: '/search',
+      params: {
+        ...filtersToParams({
+          ...activeSuggestionFilters,
+          q: trimmedSearch || undefined,
+        }),
+        ...(activeSuggestionFilters.accessFree === undefined ? { access_free: 'all' } : {}),
+        from_map: '1',
+      },
+    });
+  };
+
+  const tabbarBottom = Math.max(insets.bottom, 22);
+  const cardBottom = tabbarBottom + 64 + 14;
+  const attributionBottom = selectedFeature ? cardBottom + 112 + 10 : cardBottom;
+
+  const renderChipContent = (
+    label: string,
+    icon: React.ComponentProps<typeof Ionicons>['name'],
+    selected: boolean,
+    dark = false,
+  ) => (
+    <View
+      style={[
+        styles.chip,
+        selected
+          ? { paddingLeft: 12, paddingRight: 15 }
+          : [
+              styles.chipIdle,
+              {
+                backgroundColor: dark ? colors.surface : 'rgba(255,254,250,0.95)',
+                borderColor: dark ? colors.border : 'rgba(255,255,255,0.9)',
+                paddingHorizontal: 13,
+              },
+            ],
+      ]}
+    >
+      <Ionicons name={icon} size={14} color={selected ? '#FFFFFF' : '#26372C'} />
+      <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : '#26372C' }]}>
+        {label}
+      </Text>
+    </View>
+  );
+
+  const renderSportChip = (
+    label: string,
+    icon: React.ComponentProps<typeof Ionicons>['name'],
+    selected: boolean,
+    onPress: () => void,
+    accessibilityLabel: string,
+  ) => (
+    <Pressable
+      key={label}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={{ top: 3, bottom: 3 }}
+      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+    >
+      {selected ? (
+        <LinearGradient
+          colors={gradients.forest}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.selectedChipShadow}
+        >
+          {renderChipContent(label, icon, true)}
+        </LinearGradient>
+      ) : (
+        renderChipContent(label, icon, false, theme.scheme === 'dark')
+      )}
+    </Pressable>
+  );
+
+  const showTopOverlay = showSearchBar || showSportChips || showFilterButton;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <MapWebView ref={mapRef} onMessage={handleMessage} style={styles.map} />
 
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.topOverlay,
-          {
-            paddingTop: insets.top + spacing.sm,
-            paddingHorizontal: spacing.md,
-            gap: spacing.sm,
-          },
-        ]}
-      >
-        {showSearchBar ? (
-          <View style={styles.searchRow}>
-            <View style={styles.searchPillWrap}>
-              <SearchPill
-                value={searchText}
-                onChangeText={handleSearchText}
-                placeholder="Lieu, sport, ville…"
-                accessibilityLabel="Recherche"
-                right={
-                  mapQuery.isFetching ? (
-                    <ActivityIndicator
-                      accessibilityLabel="Chargement de la carte"
-                      color={colors.primary}
-                      size="small"
-                    />
-                  ) : null
-                }
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {showSportChips || showFilterButton ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-          >
-            {showFilterButton ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={activeCount > 0 ? `Filtres (${activeCount})` : 'Filtres'}
-                onPress={() => setFilterSheetOpen(true)}
-                style={({ pressed }) => [
-                  styles.roundButton,
-                  {
-                    backgroundColor: activeCount > 0 ? colors.primary : colors.surface,
-                    borderColor: activeCount > 0 ? colors.primary : colors.border,
-                    borderRadius: radius.full,
-                    opacity: pressed ? 0.85 : 1,
-                    ...subtleShadow,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={21}
-                  color={activeCount > 0 ? colors.onPrimary : colors.text}
+      {showTopOverlay ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.topOverlay,
+            {
+              paddingTop: insets.top + 10,
+              paddingHorizontal: 18,
+              gap: 10,
+            },
+          ]}
+        >
+          {showSearchBar ? (
+            <View style={styles.searchRow}>
+              <View style={styles.searchPillWrap}>
+                <SearchPill
+                  value={searchText}
+                  onChangeText={handleSearchText}
+                  onFocus={() => {
+                    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+                    setSearchFocused(true);
+                  }}
+                  onBlur={() => {
+                    blurTimerRef.current = setTimeout(() => setSearchFocused(false), 180);
+                  }}
+                  onSubmitEditing={() => applySearch(searchText)}
+                  placeholder="Rechercher un spot, une ville…"
+                  accessibilityLabel="Recherche"
+                  right={
+                    mapQuery.isFetching ? (
+                      <ActivityIndicator
+                        accessibilityLabel="Chargement de la carte"
+                        color={colors.primary}
+                        size="small"
+                      />
+                    ) : null
+                  }
                 />
-                {activeCount > 0 ? (
-                  <View
-                    style={[
-                      styles.badge,
-                      { backgroundColor: colors.accent, borderColor: colors.surface },
-                    ]}
-                  >
-                    <Text style={[styles.badgeText, { color: '#FFFFFF' }]}>{activeCount}</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            ) : null}
-            {showSportChips ? (
-              <>
+              </View>
+              {showFilterButton && !panelOpen ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Tous les sports"
-                  accessibilityState={{ selected: filters.sport === undefined }}
-                  onPress={() => onChange({ ...filters, sport: undefined })}
-                  style={({ pressed }) => [
-                    styles.roundButton,
-                    {
-                      backgroundColor:
-                        filters.sport === undefined ? colors.primary : colors.surface,
-                      borderColor: filters.sport === undefined ? colors.primary : colors.border,
-                      borderRadius: radius.full,
-                      opacity: pressed ? 0.85 : 1,
-                      ...subtleShadow,
-                    },
-                  ]}
+                  accessibilityLabel={activeCount > 0 ? `Filtres (${activeCount})` : 'Filtres'}
+                  onPress={() => {
+                    setSearchFocused(false);
+                    Keyboard.dismiss();
+                    setFilterSheetOpen(true);
+                  }}
+                  style={({ pressed }) => [styles.filterFab, { opacity: pressed ? 0.85 : 1 }]}
                 >
-                  <Ionicons
-                    name="apps-outline"
-                    size={21}
-                    color={filters.sport === undefined ? colors.onPrimary : colors.text}
-                  />
+                  <LinearGradient
+                    colors={gradients.filter}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.filterFabGradient}
+                  >
+                    <Ionicons name="options-outline" size={22} color="#FFFFFF" />
+                  </LinearGradient>
+                  {activeCount > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{activeCount}</Text>
+                    </View>
+                  ) : null}
                 </Pressable>
-                {(meta?.sports ?? []).map((sport) => {
-                  const selected = filters.sport === sport.key;
-                  return (
-                    <Pressable
-                      key={sport.key}
-                      accessibilityRole="button"
-                      accessibilityLabel={sport.label}
-                      accessibilityState={{ selected }}
-                      onPress={() =>
-                        onChange({
-                          ...filters,
-                          sport: selected ? undefined : sport.key,
-                        })
-                      }
-                      style={({ pressed }) => [
-                        styles.roundButton,
-                        {
-                          backgroundColor: selected ? colors.primary : colors.surface,
-                          borderColor: selected ? colors.primary : colors.border,
-                          borderRadius: radius.full,
-                          opacity: pressed ? 0.85 : 1,
-                          ...subtleShadow,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={sportIcon(sport.key)}
-                        size={21}
-                        color={selected ? colors.onPrimary : colors.text}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </>
-            ) : null}
-          </ScrollView>
-        ) : null}
+              ) : null}
+            </View>
+          ) : null}
 
-        {mapQuery.isError ? (
-          <View
-            style={[
-              styles.errorBanner,
+          {panelOpen ? (
+            <PlaceSuggestions
+              kicker={trimmedSearch.length >= 2 ? 'Suggestions' : 'À proximité'}
+              places={suggestionPlaces}
+              total={suggestionTotal}
+              loading={suggestionLoading}
+              query={trimmedSearch || undefined}
+              onSelect={selectSuggestion}
+              onSeeAll={seeAllSuggestions}
+            />
+          ) : null}
+
+          {!panelOpen && (showSportChips || showFilterButton) ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={styles.chipsScroll}
+              contentContainerStyle={styles.chipsRow}
+            >
+              {showSportChips ? (
+                <>
+                  {renderSportChip(
+                    'Tous',
+                    'apps-outline',
+                    filters.sport === undefined,
+                    () => onChange({ ...filters, sport: undefined }),
+                    'Tous les sports',
+                  )}
+                  {(meta?.sports ?? []).map((sport) => {
+                    const selected = filters.sport === sport.key;
+                    return renderSportChip(
+                      sport.label,
+                      sportIcon(sport.key),
+                      selected,
+                      () => onChange({ ...filters, sport: selected ? undefined : sport.key }),
+                      sport.label,
+                    );
+                  })}
+                </>
+              ) : null}
+            </ScrollView>
+          ) : null}
+
+          {mapQuery.isError ? (
+            <View
+              style={[
+                styles.errorBanner,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  ...softShadow,
+                },
+              ]}
+            >
+              <ErrorState message={errorMessage} onRetry={() => void mapQuery.refetch()} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {showSearchBar && !panelOpen ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.mapTools, { top: insets.top + 206 }]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Changer le fond de carte"
+            onPress={toggle}
+            style={({ pressed }) => [
+              styles.tool,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radius.lg,
-                ...softShadow,
+                backgroundColor: theme.scheme === 'dark' ? colors.surface : 'rgba(255,254,250,0.95)',
+                borderColor: theme.scheme === 'dark' ? colors.border : 'rgba(255,255,255,0.9)',
+                opacity: pressed ? 0.82 : 1,
+                ...subtleShadow,
               },
             ]}
           >
-            <ErrorState message={errorMessage} onRetry={() => void mapQuery.refetch()} />
-          </View>
-        ) : null}
-      </View>
+            <Ionicons name="layers-outline" size={18} color="#2A3B30" />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Informations sur l'application"
+            onPress={() => router.push('/sources')}
+            style={({ pressed }) => [
+              styles.tool,
+              {
+                backgroundColor: theme.scheme === 'dark' ? colors.surface : 'rgba(255,254,250,0.95)',
+                borderColor: theme.scheme === 'dark' ? colors.border : 'rgba(255,255,255,0.9)',
+                opacity: pressed ? 0.82 : 1,
+                ...subtleShadow,
+              },
+            ]}
+          >
+            <Ionicons name="information-circle-outline" size={19} color="#2A3B30" />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ma position"
+            onPress={locate}
+            style={({ pressed }) => [styles.toolShadow, { opacity: pressed ? 0.85 : 1 }]}
+          >
+            <LinearGradient
+              colors={gradients.forest}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.tool}
+            >
+              <Ionicons name="locate-outline" size={18} color="#FFFFFF" />
+            </LinearGradient>
+          </Pressable>
+        </View>
+      ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Ma position"
-        onPress={locate}
-        style={({ pressed }) => [
-          styles.locateButton,
-          {
-            bottom: locateBottom,
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderRadius: radius.full,
-            opacity: pressed ? 0.85 : 1,
-            ...softShadow,
-          },
-        ]}
-      >
-        <Ionicons name="locate-outline" size={23} color={colors.text} />
-      </Pressable>
+      {!detailOpen ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="© OpenStreetMap contributors"
+          onPress={() => {
+            Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined);
+          }}
+          style={[styles.attribution, { bottom: attributionBottom }]}
+        >
+          <Text style={styles.attributionText}>© OpenStreetMap contributors</Text>
+        </Pressable>
+      ) : null}
 
-      {selectedFeature ? (
+      {selectedFeature && !detailOpen ? (
+        <View style={[styles.cardWrap, { bottom: cardBottom }]} pointerEvents="box-none">
+          <SpotCard
+            place={selectedFeature.properties}
+            onOpen={() => setDetailOpen(true)}
+          />
+        </View>
+      ) : null}
+
+      {selectedFeature && detailOpen ? (
         <PlaceSheet
           key={selectedFeature.properties.id}
           placeId={selectedFeature.properties.id}
@@ -434,6 +626,7 @@ export function MapExplorer({
         visible={filterSheetOpen}
         filters={filters}
         meta={meta}
+        resultCount={resultCount}
         onApply={(next) => {
           onChange(next);
           setFilterSheetOpen(false);
@@ -456,55 +649,136 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+    zIndex: 10,
   },
   searchRow: {
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   searchPillWrap: {
     flex: 1,
   },
-  roundButton: {
-    width: 48,
-    height: 48,
+  filterFab: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+  },
+  filterFabGradient: {
+    flex: 1,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    shadowColor: '#0F2016',
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 9,
   },
   badge: {
     position: 'absolute',
-    top: -3,
-    right: -3,
-    minWidth: 20,
-    height: 20,
+    top: -5,
+    right: -5,
+    minWidth: 19,
+    height: 19,
     borderRadius: 10,
     borderWidth: 2,
+    borderColor: '#F6F3EC',
+    backgroundColor: '#DD7037',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
   },
   badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#FFFFFF',
+    fontFamily: fonts.extrabold,
+    fontSize: 9,
+    lineHeight: 11,
+  },
+  chipsScroll: {
+    marginHorizontal: -18,
   },
   chipsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: 18,
     paddingVertical: 2,
+  },
+  chip: {
+    height: 38,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipIdle: {
+    borderWidth: 1,
+    shadowColor: '#0F2016',
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  selectedChipShadow: {
+    borderRadius: 999,
+    shadowColor: '#1B4331',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  chipText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    letterSpacing: -0.1,
+  },
+  mapTools: {
+    position: 'absolute',
+    right: 18,
+    gap: 8,
+    zIndex: 5,
+  },
+  tool: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolShadow: {
+    borderRadius: 20,
+    shadowColor: '#0F2016',
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 8,
   },
   errorBanner: {
     borderWidth: 1,
+    borderRadius: 26,
     overflow: 'hidden',
   },
-  locateButton: {
+  attribution: {
     position: 'absolute',
-    right: 16,
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
+    right: 18,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(253,252,247,0.88)',
+    zIndex: 4,
+  },
+  attributionText: {
+    fontFamily: fonts.semibold,
+    fontSize: 8.5,
+    color: '#647168',
+  },
+  cardWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 20,
   },
 });

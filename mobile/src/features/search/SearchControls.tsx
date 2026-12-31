@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import type { ComponentProps } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/Button';
-import { Chip } from '@/components/Chip';
-import { TextField } from '@/components/TextField';
+import { SearchPill } from '@/components/SearchPill';
 import type { SearchFilters } from '@/lib/filters';
 import { sportLabel } from '@/lib/format';
+import { fonts, gradients } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { CityPicker } from '@/features/search/CityPicker';
 
@@ -32,15 +35,24 @@ export function SearchControls({
   activeFilterCount,
 }: SearchControlsProps) {
   const { theme } = useTheme();
-  const { colors, spacing } = theme;
+  const { colors } = theme;
+  const insets = useSafeAreaInsets();
+  const dark = theme.scheme === 'dark';
   const [locating, setLocating] = useState(false);
+  const [query, setQuery] = useState(filters.q ?? '');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filtersRef = useRef(filters);
-  const onChangeRef = useRef(onChange);
   useEffect(() => {
     filtersRef.current = filters;
-    onChangeRef.current = onChange;
-  });
+  }, [filters]);
+
+  const changeFilters = useCallback(
+    (next: SearchFilters) => {
+      filtersRef.current = next;
+      onChange(next);
+    },
+    [onChange],
+  );
 
   useEffect(
     () => () => {
@@ -49,18 +61,27 @@ export function SearchControls({
     [],
   );
 
-  function handleQueryChange(value: string) {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      const trimmed = value.trim();
-      onChangeRef.current({
-        ...filtersRef.current,
-        q: trimmed === '' ? undefined : trimmed,
-      });
-    }, 300);
-  }
+  useEffect(() => {
+    if (filters.q === undefined && query !== '' && !timerRef.current) setQuery('');
+  }, [filters.q, query]);
 
-  async function handleAroundMe() {
+  const handleQueryChange = useCallback((value: string) => {
+    setQuery(value);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      timerRef.current = null;
+      changeFilters({ ...filtersRef.current, q: undefined });
+      return;
+    }
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      changeFilters({ ...filtersRef.current, q: trimmed });
+    }, 300);
+  }, [changeFilters]);
+
+  const handleAroundMe = useCallback(async () => {
+    if (locating) return;
     setLocating(true);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
@@ -72,109 +93,254 @@ export function SearchControls({
         return;
       }
       const position = await Location.getCurrentPositionAsync({});
-      onChangeRef.current({
-        ...filtersRef.current,
+      onChange({
+        ...filters,
         lat: position.coords.latitude,
         lon: position.coords.longitude,
-        radiusKm: filtersRef.current.radiusKm ?? 10,
+        radiusKm: filters.radiusKm ?? 10,
       });
     } catch {
       Alert.alert('Localisation', 'Localisation indisponible. Réessayez.');
     } finally {
       setLocating(false);
     }
-  }
+  }, [filters, locating, onChange]);
 
   const hasLocation = filters.lat !== undefined && filters.lon !== undefined;
 
+  const renderChip = (
+    key: string,
+    label: string,
+    icon: ComponentProps<typeof Ionicons>['name'],
+    selected: boolean,
+    onPress: () => void,
+    accessibilityLabel?: string,
+  ) => (
+    <Pressable
+      key={key}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      hitSlop={{ top: 3, bottom: 3 }}
+      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+    >
+      {selected ? (
+        <LinearGradient
+          colors={gradients.forest}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.selectedShadow}
+        >
+          <View style={[styles.chip, { paddingLeft: 12, paddingRight: 15 }]}>
+            <Ionicons name={icon} size={14} color="#FFFFFF" />
+            <Text style={[styles.chipText, { color: '#FFFFFF' }]}>{label}</Text>
+          </View>
+        </LinearGradient>
+      ) : (
+        <View
+          style={[
+            styles.chip,
+            styles.chipIdle,
+            {
+              backgroundColor: dark ? colors.surface : 'rgba(255,254,250,0.95)',
+              borderColor: dark ? colors.border : 'rgba(255,255,255,0.9)',
+            },
+          ]}
+        >
+          <Ionicons name={icon} size={14} color="#26372C" />
+          <Text style={[styles.chipText, { color: '#26372C' }]}>{label}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+
   return (
     <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.surface,
-          borderBottomColor: colors.border,
-          padding: spacing.md,
-          gap: spacing.sm,
-        },
-      ]}
+      style={{
+        backgroundColor: colors.background,
+        paddingTop: insets.top + 10,
+        paddingBottom: 10,
+        gap: 10,
+      }}
     >
-      <TextField
-        label="Recherche"
-        value={filters.q ?? ''}
-        onChangeText={handleQueryChange}
-        placeholder="Nom, ville, adresse"
-      />
-
-      <CityPicker
-        filterCityCode={filters.cityCode}
-        onSelect={(city) =>
-          onChange({ ...filtersRef.current, cityCode: city?.insee_code })
-        }
-      />
-
-      {filters.sport ? (
-        <View style={styles.row}>
-          <Chip
-            label={`${sportLabel(filters.sport)} ×`}
-            selected
-            accessibilityLabel={`Retirer le sport ${sportLabel(filters.sport)}`}
-            onPress={() => onChange({ ...filtersRef.current, sport: undefined })}
+      <View style={[styles.searchRow, { paddingHorizontal: 18 }]}>
+        <View style={{ flex: 1 }}>
+          <SearchPill
+            value={query}
+            onChangeText={handleQueryChange}
+            placeholder="Rechercher un spot, une ville…"
+            accessibilityLabel="Recherche"
+            onSubmitEditing={() => {
+              if (timerRef.current) clearTimeout(timerRef.current);
+              timerRef.current = null;
+              changeFilters({ ...filtersRef.current, q: query.trim() || undefined });
+            }}
           />
         </View>
-      ) : null}
-
-      <View style={styles.row}>
-        <Button
-          label={locating ? 'Localisation…' : 'Autour de moi'}
-          variant="secondary"
-          disabled={locating}
-          onPress={handleAroundMe}
-        />
-        <Button
-          label={activeFilterCount > 0 ? `Filtres (${activeFilterCount})` : 'Filtres'}
-          variant="secondary"
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={activeFilterCount > 0 ? `Filtres (${activeFilterCount})` : 'Filtres'}
           onPress={onOpenFilters}
-        />
-        <Chip label="Liste" selected={view === 'list'} onPress={() => onToggleView('list')} />
-        <Chip label="Carte" selected={view === 'map'} onPress={() => onToggleView('map')} />
+          style={({ pressed }) => [styles.filterFab, { opacity: pressed ? 0.85 : 1 }]}
+        >
+          <LinearGradient
+            colors={gradients.filter}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.filterFabGradient}
+          >
+            <Ionicons name="options-outline" size={22} color="#FFFFFF" />
+          </LinearGradient>
+          {activeFilterCount > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{activeFilterCount}</Text>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
 
-      {hasLocation ? (
-        <View style={styles.radiusBlock}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.row}
-          >
-            {RADIUS_CHOICES.map((km) => (
-              <Chip
-                key={km}
-                label={`${km} km`}
-                selected={filters.radiusKm === km}
-                onPress={() => onChange({ ...filtersRef.current, radiusKm: km })}
-              />
-            ))}
-            <Chip
-              label="Retirer la distance"
-              onPress={() =>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipsRow}
+      >
+        {renderChip('list', 'Liste', 'list-outline', view === 'list', () => onToggleView('list'))}
+        {renderChip('map', 'Carte', 'map-outline', view === 'map', () => onToggleView('map'))}
+        {renderChip(
+          'around',
+          locating ? 'Localisation…' : 'Autour',
+          'locate-outline',
+          false,
+          handleAroundMe,
+          'Autour de moi',
+        )}
+        {filters.sport
+          ? renderChip(
+              'sport',
+              `${sportLabel(filters.sport)} ×`,
+              'fitness-outline',
+              true,
+              () => onChange({ ...filters, sport: undefined }),
+              `Retirer le sport ${sportLabel(filters.sport)}`,
+            )
+          : null}
+        {hasLocation
+          ? RADIUS_CHOICES.map((km) =>
+              renderChip(
+                `radius-${km}`,
+                `${km} km`,
+                'navigate-outline',
+                filters.radiusKm === km,
+                () => onChange({ ...filters, radiusKm: km }),
+              ),
+            )
+          : null}
+        {hasLocation
+          ? renderChip(
+              'clear-distance',
+              'Retirer',
+              'close-outline',
+              false,
+              () =>
                 onChange({
-                  ...filtersRef.current,
+                  ...filters,
                   lat: undefined,
                   lon: undefined,
                   radiusKm: undefined,
-                })
-              }
-            />
-          </ScrollView>
-        </View>
-      ) : null}
+                }),
+              'Retirer la distance',
+            )
+          : null}
+      </ScrollView>
+
+      <View style={{ paddingHorizontal: 18 }}>
+        <CityPicker
+          filterCityCode={filters.cityCode}
+          onSelect={(city) => onChange({ ...filters, cityCode: city?.insee_code })}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { borderBottomWidth: 1 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  radiusBlock: { gap: 4 },
+  searchRow: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  filterFab: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+  },
+  filterFabGradient: {
+    flex: 1,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#0F2016',
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 9,
+  },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#F6F3EC',
+    backgroundColor: '#DD7037',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontFamily: fonts.extrabold,
+    fontSize: 9,
+    lineHeight: 11,
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 2,
+  },
+  chip: {
+    height: 38,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+  },
+  chipIdle: {
+    borderWidth: 1,
+    shadowColor: '#0F2016',
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  selectedShadow: {
+    borderRadius: 999,
+    shadowColor: '#1B4331',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  chipText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    letterSpacing: -0.1,
+  },
 });

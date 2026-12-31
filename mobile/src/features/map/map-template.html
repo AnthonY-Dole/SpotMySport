@@ -20,16 +20,7 @@
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       }
       #attribution-note {
-        position: absolute;
-        right: 10px;
-        bottom: 96px;
-        z-index: 2;
-        background: rgba(255, 255, 255, 0.9);
-        color: #6a6157;
-        font-size: 10px;
-        padding: 2px 7px;
-        border-radius: 8px;
-        pointer-events: none;
+        display: none;
       }
       .maplibregl-ctrl-attrib {
         display: none;
@@ -71,45 +62,48 @@
           tir: 'Tir',
           equitation: 'Équitation',
           golf: 'Golf',
+          petanque: 'Pétanque',
+          sports_glace: 'Glace',
           autre: 'Sport',
         };
 
         var PALETTES = {
           light: {
-            background: '#F2EDE4',
-            water: '#9FD4D6',
-            waterLabel: '#4F878A',
-            park: '#BFD9A2',
-            wood: '#B4CF98',
-            sand: '#EDE3CD',
-            snow: '#EEF3F2',
-            residential: '#F2EDE4',
-            commercial: '#EEE6DA',
-            industrial: '#E8DFD2',
-            school: '#EBE2D4',
-            hospital: '#F0E3DC',
-            cemetery: '#CBDDBB',
-            building: '#E6DCCE',
-            buildingTop: '#F0E7DB',
-            road: '#FFFFFF',
-            roadMinor: '#FCF9F4',
-            path: '#E9DFD1',
-            casing: '#E0D4C5',
-            rail: '#D6CCBF',
-            label: '#6A6157',
-            labelHalo: '#F2EDE4',
-            clusterBg: '#0F6B4F',
-            clusterText: '#FFFFFF',
-            clusterStroke: '#FFFFFF',
-            markerBg: '#FFFFFF',
+            background: '#EAE8DB',
+            water: '#B5D3D7',
+            waterLabel: '#5B7F82',
+            park: '#CCD9B6',
+            wood: '#C3D3AC',
+            sand: '#E8E0C6',
+            snow: '#F4F1E7',
+            residential: '#EAE8DB',
+            commercial: '#EBE3CC',
+            industrial: '#E4DFD2',
+            school: '#EBE3CC',
+            hospital: '#EFE4DA',
+            cemetery: '#C9D8B5',
+            building: '#DCD3BF',
+            buildingTop: '#E8DFCC',
+            road: '#FCFAF3',
+            roadMinor: '#F8F4EA',
+            path: '#E2D8C3',
+            casing: '#C8C0AC',
+            rail: '#CFC6B4',
+            label: '#4B5D4B',
+            labelHalo: '#EAE8DB',
+            clusterBg: 'rgba(255,254,250,0.9)',
+            clusterText: '#1B3124',
+            clusterStroke: 'rgba(255,255,255,0.9)',
+            markerBg: '#FFFEFB',
             markerBorder: '#E2DACE',
             markerText: '#233029',
-            selectedBg: '#D97B2E',
-            selectedText: '#FFFFFF',
-            selectedDot: '#FFFFFF',
-            attributionBg: 'rgba(255,255,255,0.9)',
-            attributionText: '#6A6157',
-            user: '#0F6B4F',
+            selectedBg: '#1F4937',
+            selectedText: '#FBF9F4',
+            selectedDot: '#D96B2B',
+            selectedStroke: '#FFFDF8',
+            attributionBg: 'rgba(253,252,247,0.88)',
+            attributionText: '#647168',
+            user: '#1F4937',
           },
           dark: {
             background: '#0F1613',
@@ -134,18 +128,19 @@
             rail: '#2B342E',
             label: '#B8B0A5',
             labelHalo: '#0F1613',
-            clusterBg: '#EDE9DF',
-            clusterText: '#14201A',
-            clusterStroke: '#0F1613',
+            clusterBg: 'rgba(22,32,27,0.9)',
+            clusterText: '#F3F6F3',
+            clusterStroke: 'rgba(255,255,255,0.2)',
             markerBg: '#1B2520',
             markerBorder: '#34423A',
             markerText: '#EEF5F1',
-            selectedBg: '#E8A15D',
-            selectedText: '#1B140C',
-            selectedDot: '#1B140C',
+            selectedBg: '#1F4937',
+            selectedText: '#FBF9F4',
+            selectedDot: '#E8A15D',
+            selectedStroke: '#FBF9F4',
             attributionBg: 'rgba(22,32,27,0.9)',
             attributionText: '#B8B0A5',
-            user: '#52C690',
+            user: '#4E9B76',
           },
         };
 
@@ -289,8 +284,8 @@
             }
             if (type === 'circle') {
               if (id === 'clusters-layer') {
-                tryPaint(id, 'circle-color', p.clusterBg);
-                tryPaint(id, 'circle-stroke-color', p.clusterStroke);
+                tryPaint(id, 'circle-opacity', 0);
+                tryPaint(id, 'circle-stroke-opacity', 0);
               } else if (id === 'user-location-layer') {
                 tryPaint(id, 'circle-color', p.user);
               }
@@ -307,10 +302,11 @@
           }
         }
 
-        function drawGlyph(ctx, sport, cx, cy) {
+        function drawGlyph(ctx, sport, cx, cy, color) {
           var line = 1.7;
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.fillStyle = '#FFFFFF';
+          var glyph = color || '#FFFFFF';
+          ctx.strokeStyle = glyph;
+          ctx.fillStyle = glyph;
           ctx.lineWidth = line;
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
@@ -452,16 +448,59 @@
           }
         }
 
+        var ORANGE_SPORTS = {
+          basketball: true,
+          tennis: true,
+          athletisme: true,
+          cyclisme: true,
+          skatepark: true,
+          fitness: true,
+          sports_combat: true,
+          equitation: true,
+          golf: true,
+          tir: true,
+          rugby: true,
+          handball: true,
+        };
+
+        function pinColor(sport) {
+          return ORANGE_SPORTS[sport] ? '#D96B2B' : '#1F4937';
+        }
+
+        function roundRect(ctx, x, y, width, height, radius) {
+          ctx.beginPath();
+          ctx.moveTo(x + radius, y);
+          ctx.arcTo(x + width, y, x + width, y + height, radius);
+          ctx.arcTo(x + width, y + height, x, y + height, radius);
+          ctx.arcTo(x, y + height, x, y, radius);
+          ctx.arcTo(x, y, x + width, y, radius);
+          ctx.closePath();
+        }
+
+        function drawPine(ctx, cx, cy, color) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 7);
+          ctx.lineTo(cx + 5.5, cy + 1);
+          ctx.lineTo(cx + 1.8, cy + 1);
+          ctx.lineTo(cx + 3.8, cy + 6);
+          ctx.lineTo(cx - 3.8, cy + 6);
+          ctx.lineTo(cx - 1.8, cy + 1);
+          ctx.lineTo(cx - 5.5, cy + 1);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillRect(cx - 0.9, cy + 5.5, 1.8, 2.6);
+        }
+
         function drawMarkerImage(sport, selected) {
           var id = 'marker-' + sport + (selected ? '-selected' : '');
           if (map.hasImage && map.hasImage(id)) return;
-          var color = SPORT_COLORS[sport] || FALLBACK_COLOR;
           var p = currentPalette;
           var ratio = 2;
-          var width = selected ? 36 : 31;
-          var height = selected ? 44 : 38;
+          var width = selected ? 46 : 34;
+          var height = selected ? 58 : 44;
           var cx = width / 2;
-          var r = selected ? 12.5 : 10.8;
+          var r = selected ? 16 : 12.4;
           var cy = r + 3;
           var tipY = height - 2;
           var canvas = document.createElement('canvas');
@@ -475,25 +514,116 @@
           ctx.lineTo(cx + r * Math.cos(Math.PI - a), cy + r * Math.sin(Math.PI - a));
           ctx.arc(cx, cy, r, Math.PI - a, a + Math.PI * 2, false);
           ctx.closePath();
-          ctx.shadowColor = 'rgba(15, 42, 30, 0.24)';
-          ctx.shadowBlur = 4;
-          ctx.shadowOffsetY = 2;
-          ctx.fillStyle = selected ? p.selectedBg : color;
+          ctx.shadowColor = 'rgba(15, 32, 22, 0.28)';
+          ctx.shadowBlur = 7;
+          ctx.shadowOffsetY = 4;
+          ctx.fillStyle = selected ? '#1F4937' : pinColor(sport);
           ctx.fill();
           ctx.shadowColor = 'transparent';
           ctx.shadowBlur = 0;
           ctx.shadowOffsetY = 0;
-          ctx.lineWidth = selected ? 2.5 : 2;
-          ctx.strokeStyle = p.selectedStroke || '#FFFFFF';
+          ctx.lineWidth = selected ? 2.8 : 2.4;
+          ctx.strokeStyle = p.selectedStroke || '#FFFDF8';
           ctx.stroke();
-          var glyphColor = selected ? p.selectedText : '#FFFFFF';
-          var oldStroke = ctx.strokeStyle;
-          ctx.strokeStyle = glyphColor;
-          ctx.fillStyle = glyphColor;
-          drawGlyph(ctx, sport, cx, cy);
-          ctx.strokeStyle = oldStroke;
+          var innerR = selected ? 9.2 : 7.4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFEFB';
+          ctx.fill();
+          if (selected) {
+            drawPine(ctx, cx, cy, p.selectedDot || '#D96B2B');
+          } else {
+            drawGlyph(ctx, sport, cx, cy, pinColor(sport));
+          }
           var data = ctx.getImageData(0, 0, canvas.width, canvas.height);
           map.addImage(id, data, { pixelRatio: ratio });
+        }
+
+        function ensureClusterImages(data) {
+          var features = (data && data.features) || [];
+          features.forEach(function (feature) {
+            if (!feature.properties || feature.properties.kind !== 'cluster') return;
+            var count = Number(feature.properties.count) || 0;
+            var id = 'cluster-' + count;
+            if (map.hasImage && map.hasImage(id)) return;
+            var ratio = 2;
+            var label = count >= 1000 ? Math.floor(count / 1000) + 'k spots' : count + (count > 1 ? ' spots' : ' spot');
+            var probe = document.createElement('canvas').getContext('2d');
+            probe.font = '800 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+            var textWidth = probe.measureText(label).width;
+            var width = Math.ceil(14 + 7 + 6 + textWidth + 14);
+            var height = 34;
+            var canvas = document.createElement('canvas');
+            canvas.width = width * ratio;
+            canvas.height = height * ratio;
+            var ctx = canvas.getContext('2d');
+            ctx.scale(ratio, ratio);
+            ctx.shadowColor = 'rgba(15, 32, 22, 0.22)';
+            ctx.shadowBlur = 8;
+            ctx.shadowOffsetY = 4;
+            roundRect(ctx, 0.5, 0.5, width - 1, height - 1, 17);
+            ctx.fillStyle = currentScheme === 'dark' ? 'rgba(22,32,27,0.97)' : 'rgba(255,254,250,0.97)';
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = currentScheme === 'dark' ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.95)';
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(17.5, 17, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#D96B2B';
+            ctx.fill();
+            ctx.fillStyle = currentScheme === 'dark' ? '#F3F6F3' : '#1B3124';
+            ctx.font = '800 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, 27, 17.5);
+            map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+          });
+        }
+
+        function ensureSelectedChipImage(data) {
+          var feature = null;
+          var features = (data && data.features) || [];
+          for (var i = 0; i < features.length; i++) {
+            var item = features[i];
+            if (item.properties && item.properties.kind === 'place' && item.properties.id === selectedId) {
+              feature = item;
+              break;
+            }
+          }
+          if (map.hasImage && map.hasImage('selected-chip')) map.removeImage('selected-chip');
+          var ratio = 2;
+          var label = feature ? feature.properties.name : 'Spot';
+          var probe = document.createElement('canvas').getContext('2d');
+          probe.font = '800 12px -apple-system, BlinkMacSystemFont, sans-serif';
+          var textWidth = Math.min(210, probe.measureText(label).width);
+          var width = Math.ceil(15 + 7 + 7 + textWidth + 15);
+          var height = 30;
+          var canvas = document.createElement('canvas');
+          canvas.width = width * ratio;
+          canvas.height = height * ratio;
+          var ctx = canvas.getContext('2d');
+          ctx.scale(ratio, ratio);
+          ctx.shadowColor = 'rgba(15, 32, 22, 0.26)';
+          ctx.shadowBlur = 9;
+          ctx.shadowOffsetY = 4;
+          roundRect(ctx, 0.5, 0.5, width - 1, height - 1, 15);
+          ctx.fillStyle = currentScheme === 'dark' ? 'rgba(22,32,27,0.97)' : 'rgba(255,254,250,0.98)';
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+          ctx.beginPath();
+          ctx.arc(18.5, 15, 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#D96B2B';
+          ctx.fill();
+          ctx.fillStyle = currentScheme === 'dark' ? '#F3F6F3' : '#17271E';
+          ctx.font = '800 12px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, 29, 15.5, 204);
+          ctx.fillStyle = currentScheme === 'dark' ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.95)';
+          map.addImage('selected-chip', ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
         }
 
         function ensureMarkerImages() {
@@ -529,6 +659,8 @@
         function ensureLayers() {
           var p = currentPalette;
           ensureMarkerImages();
+          ensureClusterImages(latestData);
+          ensureSelectedChipImage(latestData);
           if (!map.getSource('spots')) {
             map.addSource('spots', { type: 'geojson', data: latestData });
           } else {
@@ -541,23 +673,9 @@
               source: 'spots',
               filter: ['==', ['get', 'kind'], 'cluster'],
               paint: {
-                'circle-radius': [
-                  'interpolate',
-                  ['linear'],
-                  ['get', 'count'],
-                  1,
-                  11,
-                  50,
-                  13,
-                  500,
-                  16,
-                  2000,
-                  20,
-                ],
-                'circle-color': p.clusterBg,
-                'circle-stroke-color': p.clusterStroke,
-                'circle-stroke-width': 2,
-                'circle-opacity': 0.96,
+                'circle-radius': 24,
+                'circle-color': 'rgba(0,0,0,0.01)',
+                'circle-stroke-width': 0,
               },
             });
           }
@@ -568,16 +686,11 @@
               source: 'spots',
               filter: ['==', ['get', 'kind'], 'cluster'],
               layout: {
-                'text-field': [
-                  'case',
-                  ['>=', ['get', 'count'], 1000],
-                  ['concat', ['to-string', ['floor', ['/', ['get', 'count'], 1000]]], 'k'],
-                  ['to-string', ['get', 'count']],
-                ],
-                'text-size': 11,
-                'text-font': ['Noto Sans Bold'],
+                'icon-image': ['concat', 'cluster-', ['to-string', ['get', 'count']]],
+                'icon-anchor': 'center',
+                'icon-allow-overlap': true,
+                'icon-ignore-placement': true,
               },
-              paint: { 'text-color': p.clusterText },
             });
           }
           if (!map.getSource('user-location')) {
@@ -630,11 +743,25 @@
                 'icon-offset': [0, -1],
               },
             });
+            map.addLayer({
+              id: 'selected-chip-layer',
+              type: 'symbol',
+              source: 'spots',
+              filter: ['all', ['==', ['get', 'kind'], 'place'], ['==', ['get', 'id'], -1]],
+              layout: {
+                'icon-image': 'selected-chip',
+                'icon-anchor': 'top',
+                'icon-allow-overlap': true,
+                'icon-ignore-placement': true,
+                'icon-offset': [0, 10],
+              },
+            });
           }
           applySelection();
         }
 
         function applySelection() {
+          ensureSelectedChipImage(latestData);
           if (map.getLayer('places-layer')) {
             map.setFilter('places-layer', [
               'all',
@@ -644,6 +771,13 @@
           }
           if (map.getLayer('selected-layer')) {
             map.setFilter('selected-layer', [
+              'all',
+              ['==', ['get', 'kind'], 'place'],
+              ['==', ['get', 'id'], selectedId === null ? -1 : selectedId],
+            ]);
+          }
+          if (map.getLayer('selected-chip-layer')) {
+            map.setFilter('selected-chip-layer', [
               'all',
               ['==', ['get', 'kind'], 'place'],
               ['==', ['get', 'id'], selectedId === null ? -1 : selectedId],
@@ -675,6 +809,8 @@
             }
             case 'setData': {
               latestData = message.data || EMPTY_COLLECTION;
+              ensureClusterImages(latestData);
+              ensureSelectedChipImage(latestData);
               var source = map.getSource('spots');
               if (source) source.setData(latestData);
               applySelection();
@@ -704,8 +840,8 @@
                 center: [message.lon, message.lat],
                 zoom: Math.max(map.getZoom(), 14),
                 padding: {
-                  top: Math.min(170, Math.round(viewportHeight * 0.2)),
-                  bottom: Math.round(viewportHeight * 0.58),
+                  top: Math.min(170, Math.round(viewportHeight * 0.18)),
+                  bottom: Math.round(viewportHeight * 0.34),
                   left: 0,
                   right: 0,
                 },
@@ -725,6 +861,7 @@
           applyBasemap();
           ensureLayers();
           post({ type: 'ready' });
+          emitCamera();
         });
 
         map.on('style.load', function () {
@@ -732,18 +869,18 @@
           ensureLayers();
         });
 
+        var lastCameraKey = '';
         function emitCamera() {
           var bounds = map.getBounds();
           // Backend expects an integer zoom within its clustering range; MapLibre reports decimals.
           var zoom = Math.min(20, Math.max(3, Math.round(map.getZoom())));
-          post({
-            type: 'idle',
-            bbox: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
-            zoom: zoom,
-          });
+          var bbox = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+          var key = bbox.map(function (value) { return value.toFixed(5); }).join(',') + '@' + zoom;
+          if (key === lastCameraKey) return;
+          lastCameraKey = key;
+          post({ type: 'idle', bbox: bbox, zoom: zoom });
         }
         map.on('moveend', emitCamera);
-        map.on('idle', emitCamera);
 
         function onClusterClick(event) {
           if (!event.features || event.features.length === 0) return;
@@ -751,7 +888,7 @@
           var bounds = feature.properties.cell_bounds;
           map.easeTo({
             center: feature.geometry.coordinates,
-            zoom: Math.min(Math.max(map.getZoom() + 4, 11), 15),
+            zoom: Math.min(map.getZoom() + 2, 15),
             duration: 450,
           });
           post({
@@ -772,8 +909,9 @@
         map.on('click', 'clusters-layer', onClusterClick);
         map.on('click', 'places-layer', onPlaceClick);
         map.on('click', 'selected-layer', onPlaceClick);
+        map.on('click', 'selected-chip-layer', onPlaceClick);
 
-        ['places-layer', 'selected-layer', 'clusters-layer'].forEach(function (layerId) {
+        ['places-layer', 'selected-layer', 'selected-chip-layer', 'clusters-layer'].forEach(function (layerId) {
           map.on('mouseenter', layerId, function () {
             map.getCanvas().style.cursor = 'pointer';
           });

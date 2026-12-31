@@ -175,8 +175,8 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
           {
             height: metrics.sheetHeight,
             backgroundColor: colors.surface,
-            borderTopLeftRadius: radius.xl,
-            borderTopRightRadius: radius.xl,
+            borderTopLeftRadius: 30,
+            borderTopRightRadius: 30,
             transform: [{ translateY }],
             ...softShadow,
           },
@@ -191,7 +191,7 @@ export function PlaceSheet({ placeId, summary, meta, onClose }: PlaceSheetProps)
           onAccessibilityTap={() => snapTo(!expandedRef.current)}
           style={styles.handleBar}
         >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          <View style={[styles.handle, { backgroundColor: '#D8D2C5' }]} />
         </View>
 
         {!placeQuery.data ? (
@@ -261,12 +261,12 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   handleBar: {
-    height: 44,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
   handle: {
-    width: 40,
+    width: 38,
     height: 4,
     borderRadius: 2,
   },

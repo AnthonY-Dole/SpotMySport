@@ -230,6 +230,8 @@ export function PlaceDetailContent({
   const rawActivities = place.raw_activities.filter((activity) => activity.trim() !== '');
   const hasSports = sports.length > 0 || rawActivities.length > 0;
   const featureEntries = Object.entries(place.features);
+  const equipmentEntries = Object.entries(place.equipment_breakdown ?? {});
+  const equipmentCount = place.equipment_count ?? 1;
   const dimensionEntries = Object.entries(place.dimensions);
   const website = place.website?.trim() || null;
   const phone = place.phone?.trim() || null;
@@ -461,6 +463,15 @@ export function PlaceDetailContent({
                 Activités déclarées : {rawActivities.join(', ')}
               </Text>
             ) : null}
+          </Section>
+        ) : null}
+
+        {equipmentCount > 1 ? (
+          <Section title="Équipements du site">
+            <BodyText>{equipmentCount} équipements sur ce site</BodyText>
+            {equipmentEntries.map(([label, count]) => (
+              <Row key={label} label={label} value={String(count)} />
+            ))}
           </Section>
         ) : null}
 
