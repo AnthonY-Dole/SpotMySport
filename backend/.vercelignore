@@ -1,0 +1,17 @@
+# Local environment and caches
+.venv/
+.env
+.env.*
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+
+# Local ingestion cache
+var/
+
+# Not needed by the API function
+tests/
+alembic/
+docker/

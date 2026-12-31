@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 
 from app.config import get_settings
-from app.db import SessionLocal
+from app.db import make_direct_session_factory
 from app.ingestion.pipeline import run_all, run_data_es, run_osm
 
 logger = logging.getLogger(__name__)
@@ -30,10 +30,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = build_parser().parse_args(argv)
     departements = _parse_departments(args.departements)
-    cache_dir = get_settings().ingest_cache_dir
+    settings = get_settings()
+    cache_dir = settings.ingest_cache_dir
+    session_factory = make_direct_session_factory(
+        settings.direct_database_url or settings.database_url
+    )
     try:
         if args.source == "data_es":
-            result = run_data_es(SessionLocal, cache_dir, force=args.force)
+            result = run_data_es(session_factory, cache_dir, force=args.force)
             summary = {
                 "source": "data_es",
                 "run_id": result.run_id,
@@ -43,7 +47,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = 0 if result.status in {"success", "partial"} else 1
         elif args.source == "osm":
             osm_result = run_osm(
-                SessionLocal,
+                session_factory,
                 cache_dir,
                 departements=departements,
                 force=args.force,
@@ -58,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = 0 if osm_result.status in {"success", "partial"} else 1
         else:
             data_es_result, osm_result = run_all(
-                SessionLocal,
+                session_factory,
                 cache_dir,
                 departements=departements,
                 force=args.force,
