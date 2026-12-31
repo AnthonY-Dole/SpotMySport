@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Build Android APK with EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx --yes eas-cli@latest build \
+            -p android \
+            --profile preview \
+            --non-interactive \
+            --wait \
+            --json > /tmp/eas-build.json
+      - name: Download APK
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          data = json.load(open('/tmp/eas-build.json'))
+          build = data[0] if isinstance(data, list) else data
+          artifacts = build.get('artifacts') or {}
+          url = artifacts.get('buildUrl') or artifacts.get('applicationArchiveUrl')
+          if not url:
+              raise SystemExit(f'No APK URL in EAS output: {build}')
+          urllib.request.urlretrieve(url, 'SpotMySport-android.apk')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpotMySport-android-apk
+          path: mobile/SpotMySport-android.apk
+          retention-days: 7
+
+  ios:
+    uses: ./.github/workflows/ios.yml
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpotMySport-android-apk
+          path: assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpotMySport-unsigned-ipa
+          path: assets
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp assets/SpotMySport-android.apk "SpotMySport-${VERSION}-android.apk"
+          cp assets/SpotMySport-unsigned.ipa "SpotMySport-${VERSION}-ios-unsigned.ipa"
+          NOTES="Release built automatically from tag ${GITHUB_REF_NAME}.
+
+          - Android: installable APK built with EAS.
+          - iOS: unsigned IPA built on macOS; re-sign with an Apple account before installing on an iPhone."
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "SpotMySport ${GITHUB_REF_NAME}" --notes "$NOTES" --prerelease
+          gh release upload "$GITHUB_REF_NAME" \
+            "SpotMySport-${VERSION}-android.apk" \
+            "SpotMySport-${VERSION}-ios-unsigned.ipa" \
+            --clobber

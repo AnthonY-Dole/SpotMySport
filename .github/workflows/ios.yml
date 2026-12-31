@@ -1,6 +1,7 @@
 name: iOS build
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]
@@ -11,6 +12,9 @@ on:
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   ios-ipa:

@@ -135,6 +135,7 @@ Use `--force` to re-download/re-fetch cached data. Reference tables (`cities`, `
 - **Database:** Neon PostgreSQL + PostGIS (`postgis`, `unaccent`, `pg_trgm`).
 - **Mobile:** EAS Build (`mobile/eas.json`) with `EXPO_PUBLIC_API_URL=https://spot-my-sport.vercel.app`. Releases with the Android APK and unsigned iOS IPA are published on the [Releases](https://github.com/AnthonY-Dole/SpotMySport/releases) page.
 - **CI:** backend + mobile checks on every push/PR; macOS workflow builds the unsigned iOS IPA.
+- **Tag releases:** pushing a `v*` tag runs the Release workflow, builds the Android APK (EAS) and unsigned iOS IPA (macOS), and attaches both to a GitHub pre-release. Add an `EXPO_TOKEN` repository secret (Expo access token) for the Android job.
 
 ## Contributing
 
