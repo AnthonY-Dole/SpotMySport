@@ -40,6 +40,19 @@ def parse_bool(value: str | None) -> bool | None:
     return None
 
 
+_EXTERIOR_NATURES = frozenset(
+    {
+        "exterieur",
+        "decouvert",
+        "site naturel",
+        "site naturel amenage",
+        "exterieur couvert",
+        "site artificiel",
+        "decouvrable",
+    }
+)
+
+
 def parse_nature(value: str | None) -> Literal["interieur", "exterieur"] | None:
     cleaned = clean_text(value)
     if cleaned is None:
@@ -47,7 +60,7 @@ def parse_nature(value: str | None) -> Literal["interieur", "exterieur"] | None:
     key = normalise_key(cleaned)
     if key == "interieur":
         return "interieur"
-    if key == "exterieur":
+    if key in _EXTERIOR_NATURES:
         return "exterieur"
     return None
 
@@ -117,6 +130,19 @@ def split_activities(value: str | None) -> list[str]:
             seen.add(cleaned)
             result.append(cleaned)
     return result
+
+
+def normalize_postal_code(value: str | None) -> str | None:
+    cleaned = clean_text(value)
+    if cleaned is None:
+        return None
+    match = re.search(r"\d{4,5}", cleaned)
+    if match is None:
+        return None
+    digits = match.group(0)
+    if len(digits) == 4:
+        digits = digits.zfill(5)
+    return digits if len(digits) == 5 else None
 
 
 def department_from_postcode(postcode: str | None) -> str | None:

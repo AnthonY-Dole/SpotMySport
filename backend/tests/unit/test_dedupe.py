@@ -97,43 +97,44 @@ def test_data_es_pick_eligible_by_type_famille() -> None:
     assert picked.place_id == 1
 
 
-def test_data_es_pick_falls_back_to_nearest_compatible() -> None:
+def test_data_es_pick_rejects_weak_name_match() -> None:
     near = candidate(place_id=1, distance_m=5, name="Terrain de football")
     far = candidate(place_id=2, distance_m=20, name="Terrain de football")
-    picked = pick_data_es_match("Stade Municipal", {"football"}, None, [far, near])
-    assert picked is not None
-    assert picked.place_id == 1
+    assert pick_data_es_match("Stade Municipal", {"football"}, None, [far, near]) is None
 
 
-def test_data_es_pick_tie_breaks_by_distance_then_place_id() -> None:
+def test_data_es_pick_skips_ambiguous_matches() -> None:
     first = candidate(place_id=7, distance_m=10)
+    second = candidate(place_id=3, distance_m=10)
+    assert pick_data_es_match("Stade Municipal", {"football"}, None, [first, second]) is None
+
+
+def test_data_es_pick_tie_breaks_by_distance() -> None:
+    first = candidate(place_id=7, distance_m=30)
     second = candidate(place_id=3, distance_m=10)
     picked = pick_data_es_match("Stade Municipal", {"football"}, None, [first, second])
     assert picked is not None
     assert picked.place_id == 3
 
 
-def test_osm_pick_prefers_high_similarity_over_distance() -> None:
-    near = candidate(place_id=1, distance_m=5, name="Terrain de football")
-    far = candidate(
-        place_id=2,
-        distance_m=10,
-        name="Stade Municipal",
-        sports=frozenset({"tennis"}),
+def test_osm_pick_prefers_matching_name_over_distance() -> None:
+    near = candidate(place_id=1, distance_m=5, name="Complexe Jean Moulin")
+    far = candidate(place_id=2, distance_m=10, name="Tennis Club des Halles")
+    picked = pick_osm_match(
+        "Tennis Club des Halles", {"football"}, "Terrain de sports", [near, far]
     )
-    picked = pick_osm_match("Stade Municipal", {"football"}, [near, far])
     assert picked is not None
     assert picked.place_id == 2
 
 
-def test_osm_pick_falls_back_to_nearest_same_sport() -> None:
-    far = candidate(place_id=1, distance_m=8, name="Terrain de football")
-    near = candidate(place_id=2, distance_m=3, name="Terrain de football")
-    picked = pick_osm_match("Stade Municipal", {"football"}, [far, near])
-    assert picked is not None
-    assert picked.place_id == 2
+def test_osm_pick_rejects_different_name_or_ambiguous_candidates() -> None:
+    different = candidate(place_id=1, distance_m=5, name="Tennis Club A")
+    assert pick_osm_match("Tennis Club B", {"football"}, "Terrain de sports", [different]) is None
+    first = candidate(place_id=1, distance_m=5, name="Court 1")
+    second = candidate(place_id=2, distance_m=8, name="Court 2")
+    assert pick_osm_match("Court 1", {"football"}, "Terrain de sports", [first, second]) is None
 
 
-def test_osm_pick_respects_25_m_radius() -> None:
-    too_far = candidate(place_id=1, distance_m=26, name="Stade Municipal")
-    assert pick_osm_match("Stade Municipal", {"football"}, [too_far]) is None
+def test_osm_pick_respects_60_m_radius() -> None:
+    too_far = candidate(place_id=1, distance_m=61, name="Stade Municipal")
+    assert pick_osm_match("Stade Municipal", {"football"}, "Terrain de sports", [too_far]) is None

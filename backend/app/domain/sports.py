@@ -32,6 +32,8 @@ SPORTS: tuple[Sport, ...] = (
     Sport("tir", "Tir"),
     Sport("equitation", "Équitation"),
     Sport("golf", "Golf"),
+    Sport("petanque", "Pétanque / boules"),
+    Sport("sports_glace", "Sports de glace"),
     Sport("autre", "Autre"),
 )
 
@@ -50,7 +52,9 @@ _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("badminton", ("badminton",)),
     ("natation", ("natation", "bassin", "piscine", "nage")),
     ("athletisme", ("athletisme", "piste")),
-    ("escalade", ("escalade", "grimpe")),
+    ("escalade", ("escalade", "grimpe", "cascade de glace")),
+    ("sports_glace", ("patinoire", "sports de glace", "glace")),
+    ("petanque", ("petanque", "boules", "boulodrome")),
     ("skatepark", ("skate", "roller")),
     ("fitness", ("fitness", "musculation")),
     ("street_workout", ("street workout", "parcours sportif", "agres")),
@@ -121,6 +125,10 @@ OSM_SPORT_MAP: dict[str, str] = {
     "equestrian": "equitation",
     "equitation": "equitation",
     "golf": "golf",
+    "boules": "petanque",
+    "petanque": "petanque",
+    "ice_skating": "sports_glace",
+    "ice_hockey": "sports_glace",
 }
 
 

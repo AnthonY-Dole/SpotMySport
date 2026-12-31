@@ -20,7 +20,13 @@ def test_canonical_sports_maps_activities_and_orders_primary_first() -> None:
 
 def test_canonical_sports_falls_back_to_type_and_then_autre() -> None:
     assert canonical_sports([], "Terrain de football", None) == ("football", ["football"])
-    assert canonical_sports(["Pétanque"], "Autre", None) == ("autre", ["autre"])
+    assert canonical_sports(["Pétanque"], "Autre", None) == ("petanque", ["petanque"])
+    assert canonical_sports([], "Aire de sports de glace sportive") == (
+        "sports_glace",
+        ["sports_glace"],
+    )
+    assert canonical_sports([], "Cascade de glace") == ("escalade", ["escalade"])
+    assert canonical_sports(["Inconnu"], "Autre", None) == ("autre", ["autre"])
 
 
 def test_canonical_sports_uses_type_name_when_famille_maps_to_nothing() -> None:
@@ -60,7 +66,7 @@ def test_osm_sports_handles_unknown_tokens_and_duplicates() -> None:
 
 
 def test_sports_taxonomy_is_complete_and_labels_fall_back_to_autre() -> None:
-    assert len(SPORTS) == 22
+    assert len(SPORTS) == 24
     assert [s.key for s in SPORTS][:3] == ["football", "basketball", "tennis"]
     assert SPORTS[-1].key == "autre"
     assert frozenset(s.key for s in SPORTS) == SPORT_KEYS

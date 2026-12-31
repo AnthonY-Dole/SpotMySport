@@ -34,7 +34,7 @@ def test_normalize_pitch_node_with_sport() -> None:
     assert item.raw_activities == ("soccer",)
     assert item.type_name == "pitch"
     assert item.type_famille == "Terrain de sports"
-    assert item.nature is None
+    assert item.nature == "exterieur"
     assert item.lat == 45.75
     assert item.lon == 4.85
     assert item.access_free is True
@@ -69,8 +69,8 @@ def test_normalize_way_uses_center_and_leisure_mapping() -> None:
     assert item.lat == 45.7
     assert item.lon == 4.8
     assert item.type_famille == "Skatepark"
-    assert item.primary_sport == "autre"
-    assert item.sports == ("autre",)
+    assert item.primary_sport == "skatepark"
+    assert item.sports == ("skatepark",)
 
 
 def test_normalize_relation_and_indoor_access_fields() -> None:
@@ -83,7 +83,7 @@ def test_normalize_relation_and_indoor_access_fields() -> None:
             "sport": "swimming;fitness",
             "name": "Centre Aquatique",
             "indoor": "yes",
-            "access": "private",
+            "access": "public",
             "fee": "yes",
             "wheelchair": "yes",
             "phone": "+33 1 23 45 67 89",
@@ -101,12 +101,43 @@ def test_normalize_relation_and_indoor_access_fields() -> None:
     assert item.type_famille == "Complexe sportif"
     assert item.nature == "interieur"
     assert item.access_free is False
-    assert item.access_public is False
+    assert item.access_public is None
     assert item.wheelchair is True
     assert item.phone == "+33 1 23 45 67 89"
     assert item.description == "Centre récent"
     assert item.address is None
     assert item.department_code == "75"
+
+
+def test_normalize_explicit_indoor_tag_overrides_outdoor_leisure() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 11,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {
+            "leisure": "pitch",
+            "sport": "tennis",
+            "name": "Court couvert",
+            "indoor": "yes",
+        },
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.nature == "interieur"
+
+
+def test_normalize_sports_hall_defaults_to_indoor() -> None:
+    element: dict[str, Any] = {
+        "type": "node",
+        "id": 12,
+        "lat": 45.75,
+        "lon": 4.85,
+        "tags": {"leisure": "sports_hall", "sport": "basketball", "name": "Gymnase"},
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.nature == "interieur"
 
 
 def test_normalize_skips_unnamed_element() -> None:
@@ -159,16 +190,35 @@ def test_normalize_skips_missing_or_invalid_coordinates() -> None:
     assert normalize_osm_element(invalid) is None
 
 
-def test_normalize_pitch_without_sport_keeps_autre() -> None:
-    element: dict[str, Any] = {
-        "type": "node",
-        "id": 5,
-        "lat": 43.3,
-        "lon": 5.4,
-        "tags": {"leisure": "pitch", "name": "Terrain"},
-    }
-    item = normalize_osm_element(element)
-    assert item is not None
-    assert item.primary_sport == "autre"
-    assert item.sports == ("autre",)
-    assert item.raw_activities == ()
+def test_normalize_rejects_unsupported_and_non_physical_elements() -> None:
+    elements: list[dict[str, Any]] = [
+        {
+            "type": "node",
+            "id": 5,
+            "lat": 43.3,
+            "lon": 5.4,
+            "tags": {"leisure": "pitch", "name": "Terrain"},
+        },
+        {
+            "type": "node",
+            "id": 6,
+            "lat": 43.3,
+            "lon": 5.4,
+            "tags": {"leisure": "pitch", "sport": "hiking", "name": "Randonnée"},
+        },
+        {
+            "type": "node",
+            "id": 7,
+            "lat": 43.3,
+            "lon": 5.4,
+            "tags": {"leisure": "pitch", "sport": "soccer", "access": "private", "name": "Privé"},
+        },
+        {
+            "type": "node",
+            "id": 8,
+            "lat": 43.3,
+            "lon": 5.4,
+            "tags": {"sport": "soccer", "name": "Terrain sans équipement"},
+        },
+    ]
+    assert all(normalize_osm_element(element) is None for element in elements)

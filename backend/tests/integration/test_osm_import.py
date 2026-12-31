@@ -230,6 +230,7 @@ def test_osm_rerun_without_force_uses_checkpoint_and_no_http(
         "merged": 0,
         "skipped": 0,
         "errors": 0,
+        "skip_reasons": {},
     }
     db_session.expire_all()
     place_count = db_session.scalar(select(func.count()).select_from(Place))

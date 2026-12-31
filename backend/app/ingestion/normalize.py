@@ -1,5 +1,6 @@
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -7,6 +8,8 @@ from app.domain.features import extract_dimensions, extract_features
 from app.domain.parsing import (
     clean_text,
     department_from_postcode,
+    normalise_key,
+    normalize_postal_code,
     parse_bool,
     parse_coordinates,
     parse_date,
@@ -28,6 +31,40 @@ LEISURE_TYPE_FAMILLE: dict[str, str] = {
 }
 
 _OSM_TYPES = frozenset({"node", "way", "relation"})
+_DATA_ES_REJECTED_FAMILIES = frozenset(
+    {"site d activites aeriennes", "site d activites aquatiques et nautiques"}
+)
+_DATA_ES_REJECTED_TYPE_FRAGMENTS = (
+    "randonnee",
+    "peche",
+    "embarquement",
+    "speleolog",
+    "canyon",
+    "refuge de montagne",
+    "via ferrata",
+    "via corda",
+    "chasse",
+    "saut a l elastique",
+    "pulka",
+    "char a voile",
+    "accrobranche",
+    "course d orientation",
+    "glisse aerotractee",
+)
+_DATA_ES_NATURE_ALLOWED_TYPES = frozenset(
+    {"site d escalade en falaise", "site de blocs d escalade", "cascade de glace"}
+)
+_LEISURE_SPORT_FALLBACK: dict[str, tuple[str, str]] = {
+    "swimming_pool": ("natation", "Natation"),
+    "track": ("athletisme", "Athlétisme"),
+    "skatepark": ("skatepark", "Skatepark"),
+    "climbing": ("escalade", "Escalade"),
+    "fitness_station": ("street_workout", "Street workout"),
+    "sports_centre": ("multisports", "Multisports"),
+    "sports_hall": ("multisports", "Multisports"),
+}
+_OUTDOOR_LEISURE = frozenset({"pitch", "stadium", "track", "skatepark", "fitness_station"})
+_INDOOR_LEISURE = frozenset({"sports_hall"})
 
 
 @dataclass(frozen=True)
@@ -63,11 +100,135 @@ class NormalizedPlace:
     dimensions: dict[str, Any]
     raw_activities: tuple[str, ...]
     is_active: bool
+    source_ids: tuple[str, ...] = ()
+    installation_id: str | None = None
+    equipment_count: int = 1
+    equipment_breakdown: dict[str, int] = field(default_factory=dict)
+
+
+def _is_rejected_data_es(type_famille: str | None, type_name: str | None) -> bool:
+    famille_key = normalise_key(type_famille) if type_famille else ""
+    type_key = normalise_key(type_name) if type_name else ""
+    if famille_key in _DATA_ES_REJECTED_FAMILIES:
+        return True
+    if famille_key == "divers equipements sports de nature" and (
+        type_key not in _DATA_ES_NATURE_ALLOWED_TYPES
+    ):
+        return True
+    return any(fragment in type_key for fragment in _DATA_ES_REJECTED_TYPE_FRAGMENTS)
+
+
+def _most_common(values: Sequence[Any]) -> Any:
+    present = [value for value in values if value is not None]
+    if not present:
+        return None
+    return Counter(present).most_common(1)[0][0]
+
+
+def _merge_features(items: Sequence["NormalizedPlace"]) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for item in items:
+        for key, value in item.features.items():
+            if key not in merged:
+                merged[key] = value
+            elif isinstance(value, bool) and value:
+                merged[key] = True
+            elif isinstance(value, (int, float)) and isinstance(merged[key], (int, float)):
+                merged[key] = max(merged[key], value)
+    return merged
+
+
+def aggregate_data_es_group(items: Sequence[NormalizedPlace]) -> NormalizedPlace:
+    if not items:
+        raise ValueError("Cannot aggregate an empty Data ES group")
+    source_ids = tuple(
+        dict.fromkeys(sid for item in items for sid in (item.source_ids or (item.source_id,)))
+    )
+    if len(items) == 1:
+        item = items[0]
+        label = item.type_name or item.type_famille or item.primary_sport
+        return replace(
+            item,
+            source_ids=source_ids,
+            equipment_count=1,
+            equipment_breakdown={label: 1},
+        )
+
+    unique: list[NormalizedPlace] = []
+    seen_equipment: set[tuple[str, int, int, str]] = set()
+    for item in items:
+        key = (
+            normalise_key(item.name),
+            round(item.lat * 100000),
+            round(item.lon * 100000),
+            normalise_key(item.type_name or ""),
+        )
+        if key not in seen_equipment:
+            seen_equipment.add(key)
+            unique.append(item)
+    if len(unique) == 1:
+        items = unique[:1]
+    site_name = _most_common([item.site_name for item in unique])
+    sports: list[str] = []
+    raw_activities: list[str] = []
+    for item in unique:
+        for sport in item.sports:
+            if sport not in sports:
+                sports.append(sport)
+        for activity in item.raw_activities:
+            if activity not in raw_activities:
+                raw_activities.append(activity)
+    breakdown = Counter(
+        item.type_name or item.type_famille or item.primary_sport or "autre" for item in unique
+    )
+    primary_sport = _most_common([item.primary_sport for item in unique]) or sports[0]
+    updated_dates = [item.source_updated_at for item in items if item.source_updated_at is not None]
+    first = items[0]
+    return replace(
+        first,
+        source_id=first.source_id,
+        source_ids=source_ids,
+        source_updated_at=max(updated_dates) if updated_dates else None,
+        name=site_name or _most_common([item.name for item in unique]) or first.name,
+        site_name=site_name,
+        primary_sport=primary_sport if primary_sport in sports else sports[0],
+        sports=tuple(sports),
+        raw_activities=tuple(raw_activities),
+        type_name=_most_common([item.type_name for item in unique]),
+        type_famille=_most_common([item.type_famille for item in unique]),
+        nature=_most_common([item.nature for item in unique]),
+        address=_most_common([item.address for item in unique]),
+        postal_code=_most_common([item.postal_code for item in unique]),
+        city_name=_most_common([item.city_name for item in unique]),
+        city_code=_most_common([item.city_code for item in unique]),
+        department_code=_most_common([item.department_code for item in unique]),
+        department_name=_most_common([item.department_name for item in unique]),
+        region_code=_most_common([item.region_code for item in unique]),
+        region_name=_most_common([item.region_name for item in unique]),
+        lat=sum(item.lat for item in unique) / len(unique),
+        lon=sum(item.lon for item in unique) / len(unique),
+        access_free=_most_common([item.access_free for item in unique]),
+        access_public=_most_common([item.access_public for item in unique]),
+        wheelchair=_most_common([item.wheelchair for item in unique]),
+        website=_most_common([item.website for item in unique]),
+        phone=_most_common([item.phone for item in unique]),
+        opening_hours=_most_common([item.opening_hours for item in unique]),
+        description=_most_common([item.description for item in unique]),
+        features=_merge_features(unique),
+        dimensions=next((item.dimensions for item in unique if item.dimensions), {}),
+        is_active=any(item.is_active for item in items),
+        equipment_count=len(unique),
+        equipment_breakdown=dict(sorted(breakdown.items())),
+    )
 
 
 def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
     source_id = clean_text(row.get("equip_numero"))
     if source_id is None:
+        return None
+    type_famille = clean_text(row.get("equip_type_famille"))
+    type_name = clean_text(row.get("equip_type_name"))
+    if _is_rejected_data_es(type_famille, type_name):
         return None
     name = clean_text(row.get("equip_nom")) or clean_text(row.get("inst_nom"))
     if name is None:
@@ -79,8 +240,6 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         return None
     lat, lon = coordinates
     raw_activities = split_activities(row.get("aps_name"))
-    type_famille = clean_text(row.get("equip_type_famille"))
-    type_name = clean_text(row.get("equip_type_name"))
     primary_sport, sports = canonical_sports(raw_activities, type_famille, type_name)
     return NormalizedPlace(
         source="data_es",
@@ -95,7 +254,7 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         type_famille=type_famille,
         nature=parse_nature(row.get("equip_nature")),
         address=clean_text(row.get("inst_adresse")),
-        postal_code=clean_text(row.get("inst_cp")),
+        postal_code=normalize_postal_code(row.get("inst_cp")),
         city_name=clean_text(row.get("new_name")),
         city_code=clean_text(row.get("new_code")),
         department_code=clean_text(row.get("dep_code")),
@@ -114,6 +273,10 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         dimensions=extract_dimensions(row),
         raw_activities=tuple(raw_activities),
         is_active=parse_bool(row.get("equip_hs_bool")) is not True,
+        source_ids=(source_id,),
+        installation_id=clean_text(row.get("inst_numero")),
+        equipment_count=1,
+        equipment_breakdown={type_name or type_famille or primary_sport: 1},
     )
 
 
@@ -162,19 +325,36 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
     lat, lon = coordinates
 
     leisure = lower_tag("leisure")
-    type_famille = LEISURE_TYPE_FAMILLE.get(leisure) if leisure else None
+    if leisure not in LEISURE_TYPE_FAMILLE:
+        return None
+    if lower_tag("access") in {"no", "private"}:
+        return None
+    if lower_tag("route") is not None or lower_tag("tourism") in {
+        "attraction",
+        "viewpoint",
+        "information",
+    }:
+        return None
+    type_famille = LEISURE_TYPE_FAMILLE[leisure]
     tags_text = {key: _tag_value(value) or "" for key, value in tags.items()}
     primary_sport, sports, raw_activities = osm_sports(tags_text)
-    if type_famille is None and primary_sport == "autre":
-        return None
+    if primary_sport == "autre":
+        fallback = _LEISURE_SPORT_FALLBACK.get(leisure)
+        if fallback is None:
+            return None
+        primary_sport = fallback[0]
+        sports = [fallback[0]]
+        raw_activities = [fallback[1]]
 
     indoor_tokens = {
         value for value in (lower_tag("indoor"), lower_tag("location")) if value is not None
     }
     if "yes" in indoor_tokens or "indoor" in indoor_tokens:
         nature: str | None = "interieur"
-    elif "no" in indoor_tokens or "outdoor" in indoor_tokens:
+    elif "no" in indoor_tokens or "outdoor" in indoor_tokens or leisure in _OUTDOOR_LEISURE:
         nature = "exterieur"
+    elif leisure in _INDOOR_LEISURE:
+        nature = "interieur"
     else:
         nature = None
 
@@ -193,10 +373,11 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
     wheelchair_tag = lower_tag("wheelchair")
     wheelchair = True if wheelchair_tag == "yes" else False if wheelchair_tag == "no" else None
 
-    postal_code = tag("addr:postcode")
+    postal_code = normalize_postal_code(tag("addr:postcode"))
+    source_id = f"{element_type}/{element_id}"
     return NormalizedPlace(
         source="osm",
-        source_id=f"{element_type}/{element_id}",
+        source_id=source_id,
         source_updated_at=None,
         name=name,
         site_name=None,
@@ -226,4 +407,7 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
         dimensions={},
         raw_activities=tuple(raw_activities),
         is_active=True,
+        source_ids=(source_id,),
+        equipment_count=1,
+        equipment_breakdown={leisure or primary_sport: 1},
     )

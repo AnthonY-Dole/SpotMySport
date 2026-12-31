@@ -54,6 +54,19 @@ def test_parse_nature_maps_known_values_only() -> None:
     assert NATURES == (("interieur", "Intérieur"), ("exterieur", "Extérieur"))
 
 
+def test_parse_nature_maps_data_es_values() -> None:
+    for value in (
+        "Découvert",
+        "Site naturel aménagé",
+        "Site naturel",
+        "Extérieur couvert",
+        "Site artificiel",
+        "Découvrable",
+    ):
+        assert parse_nature(value) == "exterieur"
+    assert parse_nature("Découverte") is None
+
+
 def test_parse_numbers_handle_decimal_comma_and_invalid_values() -> None:
     assert parse_float("47.5") == 47.5
     assert parse_float("1,25") == 1.25

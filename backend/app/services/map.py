@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import cast, func, select
@@ -10,6 +11,7 @@ from app.models.place import Place
 from app.services.places import _GEOGRAPHY, _build_conditions, _lat_expr, _lon_expr
 
 MAP_CACHE_CONTROL = "public, max-age=60"
+CLUSTER_ZOOM_OFFSET = 1
 
 
 def grid_cell_size(zoom: int) -> float:
@@ -27,32 +29,41 @@ def cell_bounds(ix: int, iy: int, zoom: int) -> tuple[float, float, float, float
 
 
 def build_map_feature_collection(session: Session, map_filters: MapFilters) -> dict[str, Any]:
-    conditions, _, _ = _build_conditions(map_filters.filters)
+    conditions, _, _ = _build_conditions(replace(map_filters.filters, bbox=None))
     min_lon, min_lat, max_lon, max_lat = map_filters.bbox
     envelope = func.ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326)
     conditions.append(Place.location.op("&&")(cast(envelope, _GEOGRAPHY)))
 
     settings = get_settings()
-    total = session.scalar(select(func.count()).select_from(Place).where(*conditions)) or 0
+    always_cluster = map_filters.zoom < settings.map_cluster_max_zoom
+    total = (
+        0
+        if always_cluster
+        else (session.scalar(select(func.count()).select_from(Place).where(*conditions)) or 0)
+    )
 
     features: list[dict[str, Any]] = []
-    if map_filters.zoom < settings.map_cluster_max_zoom or total > settings.map_max_features:
-        cell = grid_cell_size(map_filters.zoom)
+    if always_cluster or total > settings.map_max_features:
+        cell_zoom = map_filters.zoom + CLUSTER_ZOOM_OFFSET
+        cell = grid_cell_size(cell_zoom)
         ix_column = func.floor(_lon_expr() / cell)
         iy_column = func.floor(_lat_expr() / cell)
-        primary_column = func.mode().within_group(Place.primary_sport)
+        primary_column = func.min(Place.primary_sport)
         rows = session.execute(
             select(
                 ix_column.label("ix"),
                 iy_column.label("iy"),
                 func.count().label("count"),
                 primary_column.label("primary_sport"),
+                func.avg(_lon_expr()).label("lon"),
+                func.avg(_lat_expr()).label("lat"),
             )
             .where(*conditions)
             .group_by(ix_column, iy_column)
             .order_by(ix_column, iy_column)
         ).all()
-        for ix, iy, count, primary_sport in rows:
+        for ix, iy, count, primary_sport, lon, lat in rows:
+            total += int(count)
             ix_value = int(ix)
             iy_value = int(iy)
             features.append(
@@ -60,14 +71,15 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                     "type": "Feature",
                     "geometry": {
                         "type": "Point",
-                        "coordinates": [(ix_value + 0.5) * cell, (iy_value + 0.5) * cell],
+                        # Centroid of the visible points keeps the cluster inside the viewport bbox.
+                        "coordinates": [float(lon), float(lat)],
                     },
                     "properties": {
                         "kind": "cluster",
                         "count": int(count),
                         "cell": f"{ix_value}:{iy_value}",
                         "primary_sport": primary_sport,
-                        "cell_bounds": list(cell_bounds(ix_value, iy_value, map_filters.zoom)),
+                        "cell_bounds": list(cell_bounds(ix_value, iy_value, cell_zoom)),
                     },
                 }
             )

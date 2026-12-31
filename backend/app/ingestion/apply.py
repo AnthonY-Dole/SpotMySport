@@ -63,34 +63,55 @@ def _place_from_item(item: NormalizedPlace) -> Place:
         opening_hours=item.opening_hours,
         features=item.features,
         dimensions=item.dimensions,
+        equipment_count=item.equipment_count,
+        equipment_breakdown=item.equipment_breakdown,
         raw_activities=list(item.raw_activities),
         is_active=item.is_active,
     )
 
 
 def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["created", "updated"]:
-    existing = session.scalar(
-        select(PlaceSource).where(
-            PlaceSource.source == "data_es", PlaceSource.source_id == item.source_id
+    source_ids = list(dict.fromkeys(item.source_ids or (item.source_id,)))
+    existing_sources = list(
+        session.scalars(
+            select(PlaceSource).where(
+                PlaceSource.source == "data_es", PlaceSource.source_id.in_(source_ids)
+            )
         )
     )
-    if existing is None:
+    if not existing_sources:
         place = _place_from_item(item)
-        source = PlaceSource(
-            place=place,
-            source="data_es",
-            source_id=item.source_id,
-            source_updated_at=item.source_updated_at,
-            licence=DATA_ES_LICENCE,
-            source_url=DATA_ES_PORTAL_URL,
-            contributed_fields=[],
-        )
         session.add(place)
-        session.add(source)
+        for source_id in source_ids:
+            session.add(
+                PlaceSource(
+                    place=place,
+                    source="data_es",
+                    source_id=source_id,
+                    source_updated_at=item.source_updated_at,
+                    licence=DATA_ES_LICENCE,
+                    source_url=DATA_ES_PORTAL_URL,
+                    contributed_fields=[],
+                )
+            )
         session.flush()
         return "created"
 
-    place = existing.place
+    place = existing_sources[0].place
+    attached_ids = {source.source_id for source in existing_sources}
+    for source_id in source_ids:
+        if source_id not in attached_ids:
+            session.add(
+                PlaceSource(
+                    place=place,
+                    source="data_es",
+                    source_id=source_id,
+                    source_updated_at=item.source_updated_at,
+                    licence=DATA_ES_LICENCE,
+                    source_url=DATA_ES_PORTAL_URL,
+                    contributed_fields=[],
+                )
+            )
     place.name = item.name
     place.site_name = item.site_name
     place.type_name = item.type_name
@@ -109,6 +130,8 @@ def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["cre
     place.access_public = item.access_public
     place.features = item.features
     place.dimensions = item.dimensions
+    place.equipment_count = item.equipment_count
+    place.equipment_breakdown = item.equipment_breakdown
     place.raw_activities = list(item.raw_activities)
     place.is_active = item.is_active
     if item.sports:
@@ -128,9 +151,10 @@ def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["cre
                 source.contributed_fields = [
                     name for name in source.contributed_fields if name != field
                 ]
-    existing.source_updated_at = item.source_updated_at
-    existing.licence = DATA_ES_LICENCE
-    existing.source_url = DATA_ES_PORTAL_URL
+    for source in existing_sources:
+        source.source_updated_at = item.source_updated_at
+        source.licence = DATA_ES_LICENCE
+        source.source_url = DATA_ES_PORTAL_URL
     session.flush()
     return "updated"
 
@@ -245,6 +269,8 @@ def _overwrite_standalone_place(place: Place, item: NormalizedPlace) -> None:
     place.opening_hours = item.opening_hours
     place.features = item.features
     place.dimensions = item.dimensions
+    place.equipment_count = item.equipment_count
+    place.equipment_breakdown = item.equipment_breakdown
     place.raw_activities = list(item.raw_activities)
     place.is_active = item.is_active
 
@@ -338,7 +364,12 @@ def apply_osm_place(
     osm_candidates = query_match_candidates(
         session, resolved.lat, resolved.lon, radius_m=25.0, source="osm"
     )
-    osm_match = pick_osm_match(resolved.name, resolved.sports, osm_candidates)
+    osm_match = pick_osm_match(
+        resolved.name,
+        resolved.sports,
+        resolved.type_famille,
+        osm_candidates,
+    )
     if osm_match is not None:
         osm_place = session.get(Place, osm_match.place_id)
         if osm_place is None:
@@ -354,6 +385,12 @@ def apply_osm_place(
                 contributed_fields=[],
             )
         )
+        if normalise_key(resolved.name) != normalise_key(osm_place.name):
+            osm_place.equipment_count = (osm_place.equipment_count or 1) + 1
+            breakdown = dict(osm_place.equipment_breakdown or {})
+            label = resolved.type_name or resolved.type_famille or resolved.primary_sport
+            breakdown[label] = breakdown.get(label, 0) + 1
+            osm_place.equipment_breakdown = breakdown
         session.flush()
         return "merged"
 

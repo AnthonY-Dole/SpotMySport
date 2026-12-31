@@ -26,7 +26,8 @@ def test_meta_returns_taxonomy_and_active_type_families(
 
     assert response.status_code == 200
     body = response.json()
-    assert len(body["sports"]) == 22
+    assert len(body["sports"]) == 23
+    assert all(sport["key"] != "fitness" for sport in body["sports"])
     assert {"key": "football", "label": "Football"} in body["sports"]
     assert body["type_families"] == ["Salle multisports", "Terrain de grands jeux"]
     assert body["natures"] == [

@@ -1,3 +1,5 @@
+import csv
+import io
 from pathlib import Path
 
 import httpx
@@ -49,6 +51,7 @@ def test_data_es_import_creates_places_cities_and_is_idempotent(
         "merged": 0,
         "skipped": 2,
         "errors": 0,
+        "skip_reasons": {"filtered": 2},
     }
     assert count_places(db_session) == 4
     assert count_active(db_session) == 3
@@ -96,6 +99,60 @@ def test_data_es_rerun_retires_missing_records(
     assert count_active(db_session) == 2
     villes = {c.insee_code: c.place_count for c in db_session.scalars(select(City))}
     assert villes == {"69123": 1, "69266": 1}
+
+
+def test_data_es_groups_four_tennis_courts_into_one_place(
+    session_factory: sessionmaker[Session], tmp_path: Path, db_session: Session
+) -> None:
+    reader = csv.DictReader(io.StringIO(FIXTURE.read_text(encoding="utf-8")), delimiter=";")
+    fieldnames = ["inst_numero", *(reader.fieldnames or [])]
+    rows = []
+    for index, row in enumerate(reader, start=1):
+        rows.append({"inst_numero": f"I{index:03d}", **row})
+    base = next(row for row in rows if row["equip_numero"] == "E001")
+    for number in range(1, 5):
+        rows.append(
+            {
+                **base,
+                "equip_numero": f"T{number}",
+                "inst_numero": "I-TENNIS",
+                "equip_nom": f"Court de tennis {number}",
+                "inst_nom": "Tennis Club des Halles",
+                "aps_name": "Tennis",
+                "equip_type_name": "Court de tennis",
+                "equip_type_famille": "Court de tennis",
+                "equip_coordonnees": f"{45.764 + number * 0.00005}, {4.8357 + number * 0.00005}",
+            }
+        )
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fieldnames, delimiter=";", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    result = run_data_es(
+        session_factory,
+        tmp_path,
+        client=fake_csv_client_from_bytes(output.getvalue().encode()),
+    )
+    assert result.status == "success"
+    assert (result.stats.read, result.stats.created, result.stats.skipped) == (10, 5, 2)
+    tennis = db_session.scalar(select(Place).join(PlaceSource).where(PlaceSource.source_id == "T1"))
+    assert tennis is not None
+    assert tennis.name == "Tennis Club des Halles"
+    assert tennis.equipment_count == 4
+    assert tennis.equipment_breakdown == {"Court de tennis": 4}
+    labels = list(
+        db_session.scalars(select(PlaceSource.source_id).where(PlaceSource.place_id == tennis.id))
+    )
+    assert sorted(labels) == ["T1", "T2", "T3", "T4"]
+
+
+def fake_csv_client_from_bytes(content: bytes) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=content, headers={"content-type": "text/csv; charset=utf-8"}
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
 
 
 def test_data_es_row_error_marks_run_partial(

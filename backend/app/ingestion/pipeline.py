@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.domain.parsing import clean_text
 from app.ingestion.adapters.data_es import download_csv, iter_rows
 from app.ingestion.adapters.osm import (
     fetch_department,
@@ -22,6 +23,7 @@ from app.ingestion.apply import (
 )
 from app.ingestion.normalize import (
     NormalizedPlace,
+    aggregate_data_es_group,
     normalize_data_es_row,
     normalize_osm_element,
 )
@@ -57,7 +59,11 @@ def run_data_es(
         run_id = start_run(session, "data_es", {"force": force})
         session.commit()
 
-    def flush_batch(batch: list[NormalizedPlace], batch_number: int) -> None:
+    last_source_id: str | None = None
+
+    def flush_batch(
+        batch: list[NormalizedPlace], batch_number: int, checkpoint_source_id: str | None
+    ) -> None:
         with session_factory() as session:
             for item in batch:
                 outcome = apply_data_es_place(session, item)
@@ -65,9 +71,10 @@ def run_data_es(
                     stats.created += 1
                 else:
                     stats.updated += 1
-            set_checkpoint(
-                session, "data_es", "last_batch", {"last_source_id": batch[-1].source_id}
-            )
+            if checkpoint_source_id is not None:
+                set_checkpoint(
+                    session, "data_es", "last_batch", {"last_source_id": checkpoint_source_id}
+                )
             session.commit()
         logger.info(
             "data_es batch %s done: %s",
@@ -78,10 +85,38 @@ def run_data_es(
     try:
         path = download_csv(cache_dir, force=force, client=client)
         buffered: list[NormalizedPlace] = []
+        current_items: list[NormalizedPlace] = []
+        current_key: str | None = None
         seen_ids: list[str] = []
         batch_number = 0
+
+        def flush_group() -> None:
+            nonlocal current_items, current_key
+            if current_items:
+                buffered.append(aggregate_data_es_group(current_items))
+                current_items = []
+            current_key = None
+
+        def flush_buffered(checkpoint_source_id: str | None) -> None:
+            nonlocal buffered, batch_number
+            if not buffered:
+                return
+            batch_number += 1
+            flush_batch(buffered, batch_number, checkpoint_source_id)
+            buffered = []
+
         for row in iter_rows(path):
             stats.read += 1
+            raw_source_id = clean_text(row.get("equip_numero"))
+            if raw_source_id is not None:
+                last_source_id = raw_source_id
+            group_key = clean_text(row.get("inst_numero")) or raw_source_id
+            if group_key is not None:
+                if current_key is not None and group_key != current_key:
+                    flush_group()
+                    if len(buffered) >= batch_size:
+                        flush_buffered(last_source_id)
+                current_key = group_key
             try:
                 item = normalize_data_es_row(row)
             except Exception:
@@ -89,17 +124,12 @@ def run_data_es(
                 logger.exception("data_es row failed to normalize: %r", row.get("equip_numero"))
                 continue
             if item is None:
-                stats.skipped += 1
+                stats.record_skip("filtered")
                 continue
             seen_ids.append(item.source_id)
-            buffered.append(item)
-            if len(buffered) >= batch_size:
-                batch_number += 1
-                flush_batch(buffered, batch_number)
-                buffered = []
-        if buffered:
-            batch_number += 1
-            flush_batch(buffered, batch_number)
+            current_items.append(item)
+        flush_group()
+        flush_buffered(last_source_id)
 
         with session_factory() as session:
             if stats.errors == 0:
@@ -150,7 +180,7 @@ def _apply_department(
                     logger.exception("osm element failed to normalize: %r", element.get("id"))
                     continue
                 if item is None:
-                    local.skipped += 1
+                    local.record_skip("filtered")
                     continue
                 outcome = apply_osm_place(session, item)
                 if outcome == "created":
@@ -160,7 +190,7 @@ def _apply_department(
                 elif outcome == "updated":
                     local.updated += 1
                 else:
-                    local.skipped += 1
+                    local.record_skip("ambiguous")
             applied = local.created + local.merged + local.updated
             set_checkpoint(
                 session, "osm", f"dep:{code}", {"elements": len(elements), "applied": applied}

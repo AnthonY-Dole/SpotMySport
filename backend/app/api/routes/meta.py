@@ -25,7 +25,9 @@ def get_meta(session: Annotated[Session, Depends(get_session)]) -> MetaOut:
     ).all()
     type_families = [row for row in rows if row is not None]
     return MetaOut(
-        sports=[LabelOut(key=sport.key, label=sport.label) for sport in SPORTS],
+        sports=[
+            LabelOut(key=sport.key, label=sport.label) for sport in SPORTS if sport.key != "fitness"
+        ],
         type_families=type_families,
         natures=[LabelOut(key=key, label=label) for key, label in NATURES],
         features=[LabelOut(key=key, label=label) for key, label in FEATURES],

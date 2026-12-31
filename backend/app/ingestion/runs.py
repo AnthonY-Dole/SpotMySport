@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,8 +17,13 @@ class IngestionStats:
     merged: int = 0
     skipped: int = 0
     errors: int = 0
+    skip_reasons: dict[str, int] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, int]:
+    def record_skip(self, reason: str) -> None:
+        self.skipped += 1
+        self.skip_reasons[reason] = self.skip_reasons.get(reason, 0) + 1
+
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 

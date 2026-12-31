@@ -121,6 +121,23 @@ def test_zoom_8_returns_clusters_with_cache_header(
         assert min_lat <= lat <= max_lat
 
 
+def test_cluster_centroid_is_inside_narrow_viewport(
+    client: TestClient, seed_places: dict[str, int]
+) -> None:
+    response = client.get(
+        "/api/v1/places/map",
+        params={"bbox": LYON_BBOX, "zoom": 6},
+    )
+    assert response.status_code == 200
+    features = response.json()["features"]
+    assert features
+    assert sum(feature["properties"]["count"] for feature in features) == 2
+    for feature in features:
+        lon, lat = feature["geometry"]["coordinates"]
+        assert 4.80 <= lon <= 4.86
+        assert 45.74 <= lat <= 45.79
+
+
 def test_zoom_12_returns_places_in_bbox_with_exact_properties(
     client: TestClient, seed_places: dict[str, int]
 ) -> None:
