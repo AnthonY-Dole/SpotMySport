@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PlaceSummary(BaseModel):
@@ -19,6 +19,8 @@ class PlaceSummary(BaseModel):
     access_free: bool | None
     nature: str | None
     wheelchair: bool | None
+    equipment_count: int = 1
+    equipment_breakdown: dict[str, int] = Field(default_factory=dict)
     distance_m: float | None = None
 
 

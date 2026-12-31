@@ -123,6 +123,14 @@ def test_text_search_matches_name_and_city_but_not_inactive(client, db_session):
     assert inactive not in [item["id"] for item in by_pool["items"]]
 
 
+def test_text_search_is_accent_insensitive(client, db_session):
+    velodrome = insert_place(db_session, name="Vélodrome municipal")
+    db_session.commit()
+
+    body = get_places(client, q="velodrome")
+    assert [item["id"] for item in body["items"]] == [velodrome]
+
+
 def test_filters_by_sport_city_type_access_and_wheelchair(client, db_session):
     football, basketball, _, football_synthetic, pool = seed_search_places(db_session)
 

@@ -6,10 +6,12 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Text,
     UniqueConstraint,
     func,
@@ -28,12 +30,6 @@ class Place(Base):
         Index("ix_places_location", "location", postgresql_using="gist"),
         Index("ix_places_sports", "sports", postgresql_using="gin"),
         Index("ix_places_search_vector", "search_vector", postgresql_using="gin"),
-        Index(
-            "ix_places_name_trgm",
-            "name",
-            postgresql_using="gin",
-            postgresql_ops={"name": "gin_trgm_ops"},
-        ),
         Index("ix_places_city_code", "city_code"),
         Index("ix_places_type_famille", "type_famille"),
         Index("ix_places_primary_sport", "primary_sport"),
@@ -74,8 +70,66 @@ class Place(Base):
     dimensions: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
     )
+    equipment_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1"), default=1
+    )
+    equipment_breakdown: Mapped[dict[str, int]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
     raw_activities: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
-    search_vector: Mapped[Any | None] = mapped_column(TSVECTOR)
+    search_vector: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed(
+            """
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(coalesce(name, ''))
+                ),
+                'A'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(coalesce(site_name, ''))
+                ),
+                'B'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(coalesce(city_name, ''))
+                ),
+                'B'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(coalesce(type_name, ''))
+                ),
+                'C'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(coalesce(address, ''))
+                ),
+                'C'
+            ) ||
+            setweight(
+                to_tsvector(
+                    'french'::regconfig,
+                    immutable_unaccent(
+                        coalesce(immutable_array_to_string(raw_activities, ' '), '') || ' ' ||
+                        coalesce(immutable_array_to_string(sports, ' '), '')
+                    )
+                ),
+                'C'
+            )
+            """,
+            persisted=True,
+        ),
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true"), default=True
     )
@@ -88,6 +142,18 @@ class Place(Base):
     sources: Mapped[list["PlaceSource"]] = relationship(
         back_populates="place", cascade="all, delete-orphan"
     )
+
+
+Index(
+    "ix_places_name_unaccent_trgm",
+    func.immutable_unaccent(func.lower(Place.name)),
+    postgresql_using="gin",
+)
+Index(
+    "ix_places_site_name_unaccent_trgm",
+    func.immutable_unaccent(func.lower(func.coalesce(Place.site_name, ""))),
+    postgresql_using="gin",
+)
 
 
 class PlaceSource(Base):

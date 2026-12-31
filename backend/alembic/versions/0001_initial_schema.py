@@ -1,6 +1,6 @@
 """initial schema
 
-Revision ID: 0001_initial
+Revision ID: 0001_initial_schema
 Revises:
 Create Date: 2026-12-30
 """
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0001_initial"
+revision: str = "0001_initial_schema"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -23,6 +23,22 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
     op.execute("CREATE EXTENSION IF NOT EXISTS unaccent")
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    # unaccent(text) is STABLE, so wrap it in an IMMUTABLE function to index and generate.
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION immutable_unaccent(text) RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS
+        $$ SELECT public.unaccent('public.unaccent', $1) $$
+        """
+    )
+    # array_to_string is STABLE in PostgreSQL; text[] formatting is deterministic.
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION immutable_array_to_string(text[], text) RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+        $$ SELECT array_to_string($1, $2) $$
+        """
+    )
 
     op.create_table(
         "places",
@@ -71,8 +87,68 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("'{}'::jsonb"),
         ),
+        sa.Column("equipment_count", sa.Integer(), nullable=False, server_default=sa.text("1")),
+        sa.Column(
+            "equipment_breakdown",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("raw_activities", postgresql.ARRAY(sa.Text())),
-        sa.Column("search_vector", postgresql.TSVECTOR()),
+        sa.Column(
+            "search_vector",
+            postgresql.TSVECTOR(),
+            sa.Computed(
+                """
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(coalesce(name, ''))
+                    ),
+                    'A'
+                ) ||
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(coalesce(site_name, ''))
+                    ),
+                    'B'
+                ) ||
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(coalesce(city_name, ''))
+                    ),
+                    'B'
+                ) ||
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(coalesce(type_name, ''))
+                    ),
+                    'C'
+                ) ||
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(coalesce(address, ''))
+                    ),
+                    'C'
+                ) ||
+                setweight(
+                    to_tsvector(
+                        'french'::regconfig,
+                        immutable_unaccent(
+                            coalesce(immutable_array_to_string(raw_activities, ' '), '') || ' ' ||
+                            coalesce(immutable_array_to_string(sports, ' '), '')
+                        )
+                    ),
+                    'C'
+                )
+                """,
+                persisted=True,
+            ),
+        ),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         sa.Column(
             "created_at",
@@ -91,12 +167,17 @@ def upgrade() -> None:
     op.create_index("ix_places_location", "places", ["location"], postgresql_using="gist")
     op.create_index("ix_places_sports", "places", ["sports"], postgresql_using="gin")
     op.create_index("ix_places_search_vector", "places", ["search_vector"], postgresql_using="gin")
-    op.create_index(
-        "ix_places_name_trgm",
-        "places",
-        ["name"],
-        postgresql_using="gin",
-        postgresql_ops={"name": "gin_trgm_ops"},
+    op.execute(
+        """
+        CREATE INDEX ix_places_name_unaccent_trgm
+        ON places USING gin (immutable_unaccent(lower(name)) gin_trgm_ops)
+        """
+    )
+    op.execute(
+        """
+        CREATE INDEX ix_places_site_name_unaccent_trgm
+        ON places USING gin (immutable_unaccent(lower(coalesce(site_name, ''))) gin_trgm_ops)
+        """
     )
     op.create_index("ix_places_city_code", "places", ["city_code"])
     op.create_index("ix_places_type_famille", "places", ["type_famille"])
@@ -134,6 +215,12 @@ def upgrade() -> None:
         sa.Column("lat", sa.Float()),
         sa.Column("lon", sa.Float()),
         sa.Column("place_count", sa.Integer(), nullable=False, server_default=sa.text("0")),
+    )
+    op.execute(
+        """
+        CREATE INDEX ix_cities_name_unaccent_trgm
+        ON cities USING gin (immutable_unaccent(lower(name)) gin_trgm_ops)
+        """
     )
 
     op.create_table(
@@ -196,58 +283,42 @@ def upgrade() -> None:
         ),
     )
 
-    op.execute(
-        """
-        CREATE FUNCTION places_search_vector_update() RETURNS trigger AS $$
-        BEGIN
-            NEW.search_vector :=
-                setweight(to_tsvector('french', unaccent(coalesce(NEW.name, ''))), 'A') ||
-                setweight(to_tsvector('french', unaccent(coalesce(NEW.site_name, ''))), 'B') ||
-                setweight(to_tsvector('french', unaccent(coalesce(NEW.city_name, ''))), 'B') ||
-                setweight(to_tsvector('french', unaccent(coalesce(NEW.type_name, ''))), 'C') ||
-                setweight(to_tsvector('french', unaccent(coalesce(NEW.address, ''))), 'C') ||
-                setweight(
-                    to_tsvector(
-                        'french',
-                        unaccent(
-                            coalesce(array_to_string(NEW.raw_activities, ' '), '') || ' ' ||
-                            coalesce(array_to_string(NEW.sports, ' '), '')
-                        )
-                    ),
-                    'C'
-                );
-            RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql;
-        """
+    op.create_table(
+        "contributions",
+        sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
+        sa.Column("kind", sa.Text(), nullable=False),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("message", sa.Text(), nullable=False),
+        sa.Column("place_id", sa.BigInteger(), sa.ForeignKey("places.id", ondelete="SET NULL")),
+        sa.Column("sport", sa.Text()),
+        sa.Column("city_name", sa.Text()),
+        sa.Column("address", sa.Text()),
+        sa.Column("lat", sa.Float()),
+        sa.Column("lon", sa.Float()),
+        sa.Column("status", sa.Text(), nullable=False, server_default="pending"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.text("now()"),
+        ),
+        sa.CheckConstraint("kind IN ('new_place', 'report')", name="ck_contributions_kind"),
+        sa.CheckConstraint(
+            "status IN ('pending', 'accepted', 'rejected')",
+            name="ck_contributions_status",
+        ),
     )
-    op.execute(
-        """
-        CREATE TRIGGER places_search_vector_trigger
-        BEFORE INSERT OR UPDATE ON places
-        FOR EACH ROW EXECUTE FUNCTION places_search_vector_update();
-        """
-    )
+    op.create_index("ix_contributions_place_id", "contributions", ["place_id"])
+    op.create_index("ix_contributions_status_created_at", "contributions", ["status", "created_at"])
 
 
 def downgrade() -> None:
-    op.execute("DROP TRIGGER IF EXISTS places_search_vector_trigger ON places")
-    op.execute("DROP FUNCTION IF EXISTS places_search_vector_update()")
+    op.drop_table("contributions")
     op.drop_table("import_checkpoints")
     op.drop_table("import_runs")
     op.drop_table("postal_codes")
     op.drop_table("cities")
-    op.drop_index("ix_place_sources_place_id", table_name="place_sources")
     op.drop_table("place_sources")
-    for index in (
-        "ix_places_postal_code",
-        "ix_places_primary_sport",
-        "ix_places_type_famille",
-        "ix_places_city_code",
-        "ix_places_name_trgm",
-        "ix_places_search_vector",
-        "ix_places_sports",
-        "ix_places_location",
-    ):
-        op.drop_index(index, table_name="places")
     op.drop_table("places")
+    op.execute("DROP FUNCTION IF EXISTS immutable_array_to_string(text[], text)")
+    op.execute("DROP FUNCTION IF EXISTS immutable_unaccent(text)")

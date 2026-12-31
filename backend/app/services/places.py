@@ -26,6 +26,7 @@ def _reference_point(lat: float, lon: float) -> Any:
 
 def _build_conditions(filters: PlaceFilters) -> tuple[list[Any], Any | None, Any | None]:
     conditions: list[Any] = [Place.is_active.is_(True)]
+    conditions.append(Place.primary_sport.is_distinct_from("fitness"))
     tsquery: Any | None = None
     distance: Any | None = None
 
@@ -61,11 +62,12 @@ def _build_conditions(filters: PlaceFilters) -> tuple[list[Any], Any | None, Any
         q = filters.q
         tsquery = func.websearch_to_tsquery("french", func.unaccent(q))
         like = func.immutable_unaccent(func.lower(f"%{q}%"))
+        name_unaccent = func.immutable_unaccent(func.lower(Place.name))
         conditions.append(
             or_(
                 Place.search_vector.op("@@")(tsquery),
-                Place.name.op("%")(q),
-                func.immutable_unaccent(func.lower(Place.name)).like(like),
+                name_unaccent.op("%")(func.immutable_unaccent(func.lower(q))),
+                name_unaccent.like(like),
                 func.immutable_unaccent(func.lower(func.coalesce(Place.site_name, ""))).like(like),
             )
         )
@@ -104,6 +106,8 @@ def search_places(session: Session, filters: PlaceFilters, *, page: int, limit: 
             Place.access_free.label("access_free"),
             Place.nature.label("nature"),
             Place.wheelchair.label("wheelchair"),
+            Place.equipment_count.label("equipment_count"),
+            Place.equipment_breakdown.label("equipment_breakdown"),
             distance_column,
         )
         .where(*conditions)
@@ -151,6 +155,8 @@ def get_place(session: Session, place_id: int) -> PlaceDetail | None:
         access_free=place.access_free,
         nature=place.nature,
         wheelchair=place.wheelchair,
+        equipment_count=place.equipment_count,
+        equipment_breakdown=dict(place.equipment_breakdown or {}),
         description=place.description,
         address=place.address,
         department_code=place.department_code,

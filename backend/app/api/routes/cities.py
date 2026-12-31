@@ -21,8 +21,8 @@ def list_cities(
     if q is not None and q.strip():
         needle = q.strip()
         stmt = stmt.where(
-            func.unaccent(func.lower(City.name)).like(
-                func.concat("%", func.unaccent(func.lower(needle)), "%")
+            func.immutable_unaccent(func.lower(City.name)).like(
+                func.concat("%", func.immutable_unaccent(func.lower(needle)), "%")
             )
         )
     statement = stmt.order_by(City.place_count.desc(), City.name.asc()).limit(limit)

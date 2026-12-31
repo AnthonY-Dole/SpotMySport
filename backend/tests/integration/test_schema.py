@@ -10,6 +10,7 @@ def test_required_tables_exist(db_session: Session) -> None:
         "postal_codes",
         "import_runs",
         "import_checkpoints",
+        "contributions",
     ):
         found = db_session.execute(text("SELECT to_regclass(:name)"), {"name": table}).scalar()
         assert found == table
@@ -24,7 +25,63 @@ def test_places_geo_and_search_indexes_exist(db_session: Session) -> None:
     assert any("USING gin" in d and "search_vector" in d for d in defs)
 
 
-def test_search_vector_is_filled_by_trigger(db_session: Session) -> None:
+def test_search_vector_is_generated_not_triggered(db_session: Session) -> None:
+    generated = db_session.execute(
+        text(
+            """
+            SELECT is_generated
+            FROM information_schema.columns
+            WHERE table_name = 'places' AND column_name = 'search_vector'
+            """
+        )
+    ).scalar()
+    assert generated == "ALWAYS"
+    assert (
+        db_session.execute(text("SELECT to_regprocedure('places_search_vector_update()')")).scalar()
+        is None
+    )
+
+
+def test_redundant_name_trigram_index_is_removed(db_session: Session) -> None:
+    names = set(
+        db_session.execute(
+            text("SELECT indexname FROM pg_indexes WHERE tablename = 'places'")
+        ).scalars()
+    )
+    assert "ix_places_name_trgm" not in names
+
+
+def test_city_search_uses_accent_insensitive_trigram_index(db_session: Session) -> None:
+    defs = list(
+        db_session.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE tablename = 'cities'")
+        ).scalars()
+    )
+    assert any("gin" in d.lower() and "immutable_unaccent" in d and "name" in d for d in defs)
+
+
+def test_contributions_have_foreign_key_and_indexes(db_session: Session) -> None:
+    fk = db_session.execute(
+        text(
+            """
+            SELECT confdeltype
+            FROM pg_constraint
+            WHERE conrelid = 'contributions'::regclass
+              AND confrelid = 'places'::regclass
+              AND contype = 'f'
+            """
+        )
+    ).scalar()
+    assert fk == "n"
+    names = set(
+        db_session.execute(
+            text("SELECT indexname FROM pg_indexes WHERE tablename = 'contributions'")
+        ).scalars()
+    )
+    assert {"ix_contributions_place_id", "ix_contributions_status_created_at"} <= names
+
+
+def test_search_vector_is_filled_on_insert_and_update(db_session: Session) -> None:
     place_id = db_session.execute(
         text(
             """
