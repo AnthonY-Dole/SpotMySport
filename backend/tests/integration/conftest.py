@@ -16,7 +16,9 @@ TEST_DATABASE_URL = os.environ.get(
     "postgresql+psycopg://spotmysport:spotmysport@localhost:5433/spotmysport_test",
 )
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-TABLES = "places, place_sources, cities, postal_codes, import_runs, import_checkpoints"
+TABLES = (
+    "places, place_sources, cities, postal_codes, import_runs, import_checkpoints, contributions"
+)
 
 
 @pytest.fixture(scope="session")
