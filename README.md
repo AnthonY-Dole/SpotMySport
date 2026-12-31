@@ -104,6 +104,23 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - Health: http://localhost:8000/api/v1/health
 - The API is read-only, unauthenticated, prefix `/api/v1`, JSON errors `{"detail": "..."}`, GZip enabled, CORS from `CORS_ORIGINS`.
 
+### Deploy the API on Vercel with Neon
+
+The FastAPI app is served by Vercel as a single Python function. No custom build command or output directory is required. The database is Neon PostgreSQL with PostGIS (`postgis`, `unaccent` and `pg_trgm` extensions are created by the baseline migration).
+
+1. Create a Neon project and copy both connection strings from the dashboard: the **pooled** URL and the **direct** URL.
+2. From `backend/`, apply the single baseline migration and load the data using the direct URL (Vercel only serves the API):
+   ```bash
+   DIRECT_DATABASE_URL=postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb?sslmode=require uv run alembic upgrade head
+   DIRECT_DATABASE_URL=postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb?sslmode=require uv run python -m app.ingestion.cli run all
+   ```
+   The local cache under `backend/var/cache/` comes from the local database setup; a fresh machine downloads it again through the CLI.
+3. Import the repository on Vercel with **Root Directory** set to `backend`, or run `vercel` from `backend/` (Vercel CLI 48.1.8+). Vercel detects FastAPI and the `app` instance in `app/main.py`.
+4. Set `DATABASE_URL` in Vercel to the Neon **pooled** connection string. `DIRECT_DATABASE_URL` is only needed for migrations and ingestion, not for the Vercel runtime. Optional variables: `CORS_ORIGINS` (default `*`), `MAP_CLUSTER_MAX_ZOOM`, and `MAP_MAX_FEATURES`. Standard `postgres://` and `postgresql://` URLs are converted to the psycopg driver automatically.
+5. Check `https://<deployment>/api/v1/health` and point the mobile app to the deployment with `EXPO_PUBLIC_API_URL=https://<deployment>`.
+
+`backend/.vercelignore` keeps the local ingestion cache (`backend/var/`, several hundred MB), tests, migrations, virtualenv, and environment files out of the deployment. Ingestion, migrations, and `backend/var/` run locally or in a separate job, not on Vercel.
+
 ### Endpoints
 
 | Method | Path | Description |
@@ -125,7 +142,7 @@ uv run mypy app
 uv run pytest
 ```
 
-Integration tests require the Docker database and use the `spotmysport_test` database (never the dev database). Override with `TEST_DATABASE_URL` if needed (default `postgresql+psycopg://spotmysport:spotmysport@localhost:5433/spotmysport_test`).
+Integration tests require the Docker database and use the `spotmysport_test` database (never the dev database). Override with `TEST_DATABASE_URL` if needed (default `postgresql+psycopg://spotmysport:spotmysport@localhost:5433/spotmysport_test`). Alembic and the ingestion CLI use `DIRECT_DATABASE_URL` when set, otherwise `DATABASE_URL`.
 
 ```bash
 docker compose up -d db
@@ -172,7 +189,7 @@ spotmysport/
 ├── docker-compose.yml
 ├── .env.example
 ├── backend/
-│   ├── alembic/                 # migrations (PostGIS, unaccent, pg_trgm, search trigger)
+│   ├── alembic/                 # single baseline migration (PostGIS, unaccent, pg_trgm, generated search)
 │   ├── app/
 │   │   ├── api/                 # FastAPI app, deps, routes (health, meta, cities, places)
 │   │   ├── domain/              # parsing, sports taxonomy, features, dedupe rules
