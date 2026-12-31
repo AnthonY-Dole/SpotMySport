@@ -8,9 +8,10 @@ type CardProps = {
   children: ReactNode;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
 };
 
-export function Card({ children, onPress, style }: CardProps) {
+export function Card({ children, onPress, style, accessibilityLabel }: CardProps) {
   const { theme } = useTheme();
   const { colors, spacing, radius } = theme;
   const baseStyle = [
@@ -18,7 +19,7 @@ export function Card({ children, onPress, style }: CardProps) {
     {
       backgroundColor: colors.surface,
       borderColor: colors.border,
-      borderRadius: radius.md,
+      borderRadius: radius.lg,
       padding: spacing.lg,
     },
     style,
@@ -28,8 +29,9 @@ export function Card({ children, onPress, style }: CardProps) {
     return (
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
         onPress={onPress}
-        style={({ pressed }) => [...baseStyle, { opacity: pressed ? 0.85 : 1 }]}
+        style={({ pressed }) => [...baseStyle, { opacity: pressed ? 0.88 : 1 }]}
       >
         {children}
       </Pressable>

@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -11,10 +12,18 @@ type ErrorStateProps = {
 
 export function ErrorState({ message, onRetry, retryLabel = 'Réessayer' }: ErrorStateProps) {
   const { theme } = useTheme();
-  const { colors, spacing, typography } = theme;
+  const { colors, spacing, radius, typography } = theme;
 
   return (
     <View style={[styles.container, { padding: spacing.xl, gap: spacing.md }]}>
+      <View
+        style={[
+          styles.iconCircle,
+          { backgroundColor: colors.surfaceAlt, borderRadius: radius.full },
+        ]}
+      >
+        <Ionicons name="alert-circle-outline" size={30} color={colors.danger} />
+      </View>
       <Text style={[typography.body, { color: colors.danger, textAlign: 'center' }]}>
         {message}
       </Text>
@@ -25,6 +34,12 @@ export function ErrorState({ message, onRetry, retryLabel = 'Réessayer' }: Erro
 
 const styles = StyleSheet.create({
   container: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircle: {
+    width: 68,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
   },

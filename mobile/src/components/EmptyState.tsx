@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -12,11 +13,21 @@ type EmptyStateProps = {
 
 export function EmptyState({ title, message, actionLabel, onAction }: EmptyStateProps) {
   const { theme } = useTheme();
-  const { colors, spacing, typography } = theme;
+  const { colors, spacing, radius, typography } = theme;
 
   return (
     <View style={[styles.container, { padding: spacing.xl, gap: spacing.sm }]}>
-      <Text style={[typography.subtitle, { color: colors.text, textAlign: 'center' }]}>
+      <View
+        style={[
+          styles.iconCircle,
+          { backgroundColor: colors.surfaceAlt, borderRadius: radius.full },
+        ]}
+      >
+        <Ionicons name="compass-outline" size={30} color={colors.textMuted} />
+      </View>
+      <Text
+        style={[typography.subtitle, { color: colors.text, textAlign: 'center', marginTop: 4 }]}
+      >
         {title}
       </Text>
       <Text style={[typography.body, { color: colors.textMuted, textAlign: 'center' }]}>
@@ -33,6 +44,12 @@ export function EmptyState({ title, message, actionLabel, onAction }: EmptyState
 
 const styles = StyleSheet.create({
   container: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircle: {
+    width: 68,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
   },

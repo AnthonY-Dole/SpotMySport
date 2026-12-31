@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   DIMENSION_LABELS,
   FEATURE_LABELS,
@@ -8,6 +11,8 @@ import {
   formatNature,
   formatWheelchair,
   SPORT_LABELS,
+  SPORT_SHORT_LABELS,
+  sportShortLabel,
 } from '@/lib/format';
 
 describe('formatDistance', () => {
@@ -61,8 +66,24 @@ describe('labels', () => {
   it('exposes French labels for sports, features and dimensions', () => {
     expect(SPORT_LABELS.football).toBe('Football');
     expect(SPORT_LABELS.tennis_de_table).toBe('Tennis de table');
+    expect(SPORT_LABELS.petanque).toBe('Pétanque / boules');
+    expect(SPORT_LABELS.sports_glace).toBe('Sports de glace');
+    expect(SPORT_SHORT_LABELS.petanque).toBe('Pétanque');
+    expect(SPORT_SHORT_LABELS.sports_glace).toBe('Glace');
     expect(FEATURE_LABELS.douche).toBe('Douche');
     expect(FEATURE_LABELS.vestiaires).toBe('Vestiaires');
     expect(DIMENSION_LABELS.longueur).toBe('Longueur');
+  });
+
+  it('keeps map marker short labels in sync with RN labels', () => {
+    expect(sportShortLabel('football')).toBe('Foot');
+    expect(sportShortLabel('inconnu')).toBe('inconnu');
+    const template = readFileSync(
+      join(__dirname, '../../features/map/map-template.html'),
+      'utf8',
+    );
+    for (const label of Object.values(SPORT_SHORT_LABELS)) {
+      expect(template).toContain(`'${label}'`);
+    }
   });
 });

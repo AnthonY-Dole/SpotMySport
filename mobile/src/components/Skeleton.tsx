@@ -8,7 +8,7 @@ type SkeletonProps = {
   radius?: number;
 };
 
-export function Skeleton({ width = '100%', height = 16, radius = 8 }: SkeletonProps) {
+export function Skeleton({ width = '100%', height = 16, radius = 12 }: SkeletonProps) {
   const { theme } = useTheme();
 
   return (

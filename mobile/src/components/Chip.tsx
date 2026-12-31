@@ -1,3 +1,5 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MIN_TOUCH_TARGET } from '@/theme/tokens';
@@ -8,10 +10,18 @@ type ChipProps = {
   onPress: () => void;
   selected?: boolean;
   color?: string;
+  icon?: ComponentProps<typeof Ionicons>['name'];
   accessibilityLabel?: string;
 };
 
-export function Chip({ label, onPress, selected = false, color, accessibilityLabel }: ChipProps) {
+export function Chip({
+  label,
+  onPress,
+  selected = false,
+  color,
+  icon,
+  accessibilityLabel,
+}: ChipProps) {
   const { theme } = useTheme();
   const { colors, spacing, radius, typography } = theme;
 
@@ -27,14 +37,16 @@ export function Chip({ label, onPress, selected = false, color, accessibilityLab
           minHeight: MIN_TOUCH_TARGET,
           paddingHorizontal: spacing.md,
           borderRadius: radius.full,
-          backgroundColor: selected ? colors.primary : colors.surfaceAlt,
+          backgroundColor: selected ? colors.primary : colors.surface,
           borderColor: selected ? colors.primary : colors.border,
           opacity: pressed ? 0.8 : 1,
         },
       ]}
     >
-      {color ? (
-        <View style={[styles.dot, { backgroundColor: color }]} />
+      {icon ? (
+        <Ionicons name={icon} size={16} color={selected ? colors.onPrimary : colors.text} />
+      ) : color ? (
+        <View style={[styles.dot, { backgroundColor: selected ? colors.onPrimary : color }]} />
       ) : null}
       <Text
         style={[
@@ -56,8 +68,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   dot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: 5,
   },
 });

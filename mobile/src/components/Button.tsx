@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { MIN_TOUCH_TARGET } from '@/theme/tokens';
+import { MIN_TOUCH_TARGET, fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost';
@@ -23,10 +23,14 @@ export function Button({
   testID,
 }: ButtonProps) {
   const { theme } = useTheme();
-  const { colors, spacing, radius, typography } = theme;
+  const { colors, spacing } = theme;
 
   const background =
-    variant === 'primary' ? colors.primary : variant === 'secondary' ? colors.surfaceAlt : 'transparent';
+    variant === 'primary'
+      ? colors.primary
+      : variant === 'secondary'
+        ? colors.surface
+        : 'transparent';
   const textColor = variant === 'primary' ? colors.onPrimary : colors.text;
   const borderColor = variant === 'secondary' ? colors.border : 'transparent';
 
@@ -41,16 +45,19 @@ export function Button({
       style={({ pressed }) => [
         styles.base,
         {
-          minHeight: MIN_TOUCH_TARGET,
+          minHeight: Math.max(MIN_TOUCH_TARGET, 48),
           paddingHorizontal: spacing.lg,
-          borderRadius: radius.md,
+          borderRadius: 17,
           backgroundColor: background,
           borderColor,
-          opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+          borderWidth: variant === 'secondary' ? 1 : 0,
+          opacity: disabled ? 0.5 : pressed ? 0.82 : 1,
         },
       ]}
     >
-      <Text style={[typography.body, { color: textColor, fontWeight: '600' }]}>{label}</Text>
+      <Text style={{ color: textColor, fontFamily: fonts.bold, fontSize: 15 }}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -59,6 +66,5 @@ const styles = StyleSheet.create({
   base: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
   },
 });

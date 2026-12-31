@@ -1,3 +1,5 @@
+import Constants from 'expo-constants';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -14,8 +16,16 @@ const ABORT_MESSAGE = 'Requête annulée.';
 const UNREACHABLE_MESSAGE = 'Le serveur est injoignable. Réessayez.';
 const INVALID_BODY_MESSAGE = 'Réponse invalide du serveur.';
 
+function defaultApiUrl(): string {
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as { expoGoConfig?: { debuggerHost?: string } }).expoGoConfig?.debuggerHost;
+  const host = hostUri?.split(':')[0];
+  return host ? `http://${host}:8000` : 'http://localhost:8000';
+}
+
 export function apiBaseUrl(): string {
-  const raw = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
+  const raw = process.env.EXPO_PUBLIC_API_URL ?? defaultApiUrl();
   return `${raw.replace(/\/+$/, '')}/api/v1`;
 }
 
@@ -24,6 +34,8 @@ type QueryValue = string | number | boolean | undefined;
 type FetchOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
+  method?: 'GET' | 'POST';
+  body?: unknown;
 };
 
 export async function fetchJson<T>(
@@ -61,7 +73,12 @@ export async function fetchJson<T>(
 
   try {
     const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      method: options.method,
+      headers:
+        options.body !== undefined
+          ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+          : { Accept: 'application/json' },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });
     if (!response.ok) {
@@ -97,4 +114,12 @@ export async function fetchJson<T>(
     clearTimeout(timer);
     external?.removeEventListener('abort', onExternalAbort);
   }
+}
+
+export function postJson<T>(
+  path: string,
+  body: unknown,
+  options: FetchOptions = {},
+): Promise<T> {
+  return fetchJson<T>(path, undefined, { ...options, method: 'POST', body });
 }

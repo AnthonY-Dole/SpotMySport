@@ -38,6 +38,8 @@ export type PlaceSummary = {
   nature: Nature | null;
   wheelchair: boolean | null;
   distance_m: number | null;
+  equipment_count?: number;
+  equipment_breakdown?: Record<string, number>;
 };
 
 export type PlaceSource = {
@@ -112,5 +114,6 @@ export type MapFeature = MapPlaceFeature | MapClusterFeature;
 
 export type MapCollection = {
   type: 'FeatureCollection';
+  total?: number;
   features: MapFeature[];
 };

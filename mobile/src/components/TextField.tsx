@@ -11,6 +11,7 @@ type TextFieldProps = {
   accessibilityLabel?: string;
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
+  multiline?: boolean;
   testID?: string;
 };
 
@@ -22,14 +23,17 @@ export function TextField({
   accessibilityLabel,
   autoFocus,
   onSubmitEditing,
+  multiline = false,
   testID,
 }: TextFieldProps) {
   const { theme } = useTheme();
-  const { colors, spacing, radius, typography } = theme;
+  const { colors, spacing, typography } = theme;
 
   return (
-    <View style={{ gap: spacing.xs }}>
-      <Text style={[typography.caption, { color: colors.textMuted }]}>{label}</Text>
+    <View style={{ gap: 6 }}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>
+        {label}
+      </Text>
       <TextInput
         accessibilityLabel={accessibilityLabel ?? label}
         value={value}
@@ -38,15 +42,20 @@ export function TextField({
         placeholderTextColor={colors.textMuted}
         autoFocus={autoFocus}
         onSubmitEditing={onSubmitEditing}
-        returnKeyType="search"
+        returnKeyType={multiline ? 'default' : 'search'}
+        multiline={multiline}
+        numberOfLines={multiline ? 5 : 1}
+        textAlignVertical={multiline ? 'top' : 'center'}
         testID={testID}
         style={[
           styles.input,
+          multiline && styles.inputMultiline,
           typography.body,
           {
-            minHeight: MIN_TOUCH_TARGET,
-            paddingHorizontal: spacing.md,
-            borderRadius: radius.md,
+            minHeight: multiline ? 120 : Math.max(MIN_TOUCH_TARGET, 48),
+            paddingHorizontal: spacing.lg,
+            paddingVertical: multiline ? 14 : 0,
+            borderRadius: multiline ? 18 : 16,
             borderColor: colors.border,
             backgroundColor: colors.surface,
             color: colors.text,
@@ -58,7 +67,15 @@ export function TextField({
 }
 
 const styles = StyleSheet.create({
+  label: {
+    marginLeft: 4,
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 11,
+  },
   input: {
     borderWidth: 1,
+  },
+  inputMultiline: {
+    minHeight: 120,
   },
 });

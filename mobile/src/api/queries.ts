@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
 import { fetchJson } from '@/api/client';
 import type { CityList, Meta, PlaceDetail, PlacePage } from '@/api/types';
@@ -19,6 +19,7 @@ export function useCities(q: string) {
     queryKey: ['cities', query],
     queryFn: ({ signal }) => fetchJson<CityList>('/cities', { q: query, limit: '10' }, { signal }),
     enabled: query.length >= 2,
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -27,6 +28,7 @@ export function usePlace(id: number) {
     queryKey: ['place', id],
     queryFn: ({ signal }) => fetchJson<PlaceDetail>(`/places/${id}`, undefined, { signal }),
     enabled: Number.isFinite(id) && id > 0,
+    staleTime: 60_000,
   });
 }
 
@@ -42,5 +44,7 @@ export function usePlaceSearch(filters: SearchFilters, enabled = true) {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
     enabled,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
 }

@@ -22,6 +22,8 @@ export const SPORT_LABELS: Record<string, string> = {
   tir: 'Tir',
   equitation: 'Équitation',
   golf: 'Golf',
+  petanque: 'Pétanque / boules',
+  sports_glace: 'Sports de glace',
   autre: 'Autre',
 };
 
@@ -50,8 +52,45 @@ export const DIMENSION_LABELS: Record<string, string> = {
   sae_couloirs: 'Couloirs',
 };
 
-export function sportLabel(key: string): string {
+export const SPORT_SHORT_LABELS: Record<string, string> = {
+  football: 'Foot',
+  basketball: 'Basket',
+  tennis: 'Tennis',
+  rugby: 'Rugby',
+  handball: 'Hand',
+  volleyball: 'Volley',
+  badminton: 'Badminton',
+  tennis_de_table: 'Ping-pong',
+  natation: 'Natation',
+  athletisme: 'Athlé',
+  escalade: 'Escalade',
+  skatepark: 'Skate',
+  fitness: 'Fitness',
+  street_workout: 'Street',
+  multisports: 'Multi-sports',
+  cyclisme: 'Vélo',
+  sports_combat: 'Combat',
+  sports_nautiques: 'Nautique',
+  tir: 'Tir',
+  equitation: 'Équitation',
+  golf: 'Golf',
+  petanque: 'Pétanque',
+  sports_glace: 'Glace',
+  autre: 'Sport',
+};
+
+export function formatNumber(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+}
+
+export function sportLabel(key: string | null | undefined): string {
+  if (!key) return 'Sport';
   return SPORT_LABELS[key] ?? key;
+}
+
+export function sportShortLabel(key: string | null | undefined): string {
+  if (!key) return 'Sport';
+  return SPORT_SHORT_LABELS[key] ?? sportLabel(key);
 }
 
 export function formatDistance(meters: number): string {
