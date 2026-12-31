@@ -1,0 +1,32 @@
+name: Bug report
+description: Something is broken or not behaving as expected
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the map
+        2. Search for ...
+        3. Pan the map ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Android app / Expo Go / iOS / web, phone model, browser, API local or production
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Stack traces, screenshots or API responses if relevant.
+      render: shell
