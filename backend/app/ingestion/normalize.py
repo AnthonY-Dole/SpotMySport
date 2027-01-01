@@ -349,7 +349,7 @@ def _normalize_mtb_trail(
     )
     source_id = f"{element_type}/{element_id}"
     fee = lower_tag("fee")
-    access_free = True if fee == "no" else False if fee == "yes" else None
+    access_free = fee != "yes"
     access = lower_tag("access")
     if access in {"no", "private"}:
         access_public: bool | None = False

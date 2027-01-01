@@ -316,7 +316,7 @@ def test_normalize_mtb_trail_unknown_fee_and_invalid_cases() -> None:
     }
     item = normalize_osm_element(valid, department_code="73")
     assert item is not None
-    assert item.access_free is None
+    assert item.access_free is True
     assert item.route_geometry == "MULTILINESTRING((6.1 45.1,6.2 45.2))"
 
     for invalid in (

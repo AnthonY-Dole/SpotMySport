@@ -83,7 +83,7 @@ Vélo.
     restent vides (pas de rattachement à la commune du centroïde, pas de contours de
     communes dans le dépôt) ; les circuits n'apparaissent donc pas dans un filtre par
     ville mais restent trouvables par carte, nom ou rayon ;
-  - `access_free` : `fee=no` → vrai, `fee=yes` → faux, sinon inconnu ;
+  - `access_free` : `fee=yes` → faux, sinon vrai (sentier extérieur considéré libre par défaut, comme les équipements extérieurs) ;
     `access_public` : même règle qu'aujourd'hui pour `access` ;
   - description, site et horaires repris des tags s'ils existent ; pas d'adresse ;
   - centroïde = moyenne des points du tracé, pour `lat`/`lon`.
