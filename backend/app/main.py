@@ -20,7 +20,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     session_factory = sessionmaker(bind=app_engine, expire_on_commit=False, autoflush=False)
     mcp = build_mcp(session_factory)
     mcp_app = mcp.streamable_http_app(
-        streamable_http_path="/",
+        streamable_http_path="/mcp",
         json_response=True,
         stateless_http=True,
         # Public endpoint behind Vercel: callers are not on localhost.
@@ -44,7 +44,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     )
     app.include_router(router, prefix="/api/v1")
     app.include_router(admin_router)
-    app.mount("/mcp", mcp_app)
+    # Mounted at root after API routes so POST /mcp hits the handler without a redirect.
+    app.mount("/", mcp_app)
     return app
 
 

@@ -1,10 +1,16 @@
+import asyncio
 import json
 from typing import Any
 
+import httpx2
 from fastapi.testclient import TestClient
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.ingestion.apply import refresh_reference_tables
+from app.main import create_app
 from tests.integration.factories import insert_place
 
 MCP_HEADERS = {
@@ -22,7 +28,7 @@ def _rpc(
     payload: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "method": method}
     if params is not None:
         payload["params"] = params
-    response = client.post("/mcp", json=payload, headers=MCP_HEADERS)
+    response = client.post("/mcp", json=payload, headers=MCP_HEADERS, follow_redirects=False)
     assert response.status_code == 200, response.text
     body: dict[str, Any] = response.json()
     return body
@@ -177,11 +183,92 @@ def test_mcp_tool_errors_are_clear(client: TestClient, db_session: Session) -> N
         ("search_places", {"sport": "quidditch"}, "Unknown sport"),
         ("search_places", {"features": ["sauna"]}, "Unknown feature"),
         ("search_places", {"lat": 45.764}, "lat and lon"),
+        ("search_places", {"lon": 4.8357}, "lat and lon"),
+        ("search_places", {"radius_km": 5}, "radius_km"),
         ("search_places", {"lat": 45.764, "lon": 4.8357, "radius_km": 0}, "radius_km"),
+        ("search_places", {"lat": 45.764, "lon": 4.8357, "radius_km": 51}, "radius_km"),
         ("search_places", {"limit": 0}, "limit"),
+        ("find_cities", {"limit": 0}, "limit"),
+        ("find_cities", {"limit": 51}, "limit"),
+        ("find_cities", {"q": "x" * 101}, "q"),
         ("get_place", {"place_id": place_id + 999}, "Place not found"),
     ]
     for name, arguments, expected in cases:
         result = _call_tool(client, name, arguments)
         assert result.get("isError") is True, (name, arguments)
         assert expected in result["content"][0]["text"], (name, arguments, result)
+
+
+def test_mcp_search_places_city_with_radius(client: TestClient, db_session: Session) -> None:
+    insert_place(
+        db_session,
+        name="Salle de basket",
+        primary_sport="basketball",
+        sports=["basketball"],
+        lat=45.77,
+        lon=4.85,
+    )
+    refresh_reference_tables(db_session)
+    db_session.commit()
+
+    result = _call_tool(
+        client,
+        "search_places",
+        {"city": "Lyon", "sport": "basketball", "radius_km": 5},
+    )
+
+    assert not result.get("isError")
+    page = _tool_json(result)
+    assert [item["name"] for item in page["items"]] == ["Salle de basket"]
+
+
+def test_mcp_accepts_public_host_header(client: TestClient) -> None:
+    response = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        headers={**MCP_HEADERS, "Host": "spot-my-sport.vercel.app"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["tools"]
+
+
+def test_mcp_unknown_tool_returns_clean_error(client: TestClient) -> None:
+    body = _rpc(client, "tools/call", {"name": "nope", "arguments": {}})
+
+    result = body["result"]
+    assert result["isError"] is True
+    assert "Unknown tool: nope" in result["content"][0]["text"]
+    assert _rpc(client, "tools/list")["result"]["tools"]
+
+
+def test_mcp_official_client_handshake_and_tool_call(engine: Engine) -> None:
+    async def run() -> None:
+        app = create_app(engine=engine)
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            async with (
+                httpx2.AsyncClient(
+                    transport=transport, base_url="http://spot-my-sport.vercel.app"
+                ) as http_client,
+                streamable_http_client(
+                    "http://spot-my-sport.vercel.app/mcp", http_client=http_client
+                ) as (read_stream, write_stream),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                init = await session.initialize()
+                assert init.server_info.name == "SpotMySport"
+                tools = await session.list_tools()
+                assert {tool.name for tool in tools.tools} == {
+                    "get_meta",
+                    "find_cities",
+                    "search_places",
+                    "get_place",
+                }
+                result = await session.call_tool("get_meta", {})
+                assert not result.is_error
+                meta = json.loads(result.content[0].text)
+                assert len(meta["sports"]) == 25
+
+    asyncio.run(run())

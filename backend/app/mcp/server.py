@@ -43,6 +43,10 @@ def build_mcp(session_factory: SessionFactory) -> MCPServer:
     @server.tool()
     def find_cities(q: str | None = None, limit: int = 10) -> dict[str, Any]:
         """Find French cities by name (accent-insensitive), with INSEE code and coordinates."""
+        if not 1 <= limit <= 50:
+            raise ToolError("limit must be between 1 and 50")
+        if q is not None and len(q) > 100:
+            raise ToolError("q must be at most 100 characters")
         with session_scope() as session:
             return list_cities(session, q=q, limit=limit).model_dump(mode="json")
 
@@ -77,8 +81,9 @@ def build_mcp(session_factory: SessionFactory) -> MCPServer:
             raise ToolError(f"Unknown feature: {unknown_features[0]}. Use get_meta.")
         if (lat is None) != (lon is None):
             raise ToolError("lat and lon must be provided together")
-        if radius_km is not None and (lat is None or lon is None):
-            raise ToolError("radius_km requires lat and lon")
+        city_query = city.strip() if city is not None else ""
+        if radius_km is not None and lat is None and lon is None and not city_query:
+            raise ToolError("radius_km requires lat and lon, or a city")
         if lat is not None and lon is not None and not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ToolError("lat must be in [-90, 90] and lon in [-180, 180]")
         if radius_km is not None and not 0 < radius_km <= 50:
@@ -86,10 +91,10 @@ def build_mcp(session_factory: SessionFactory) -> MCPServer:
 
         with session_scope() as session:
             city_code: str | None = None
-            if city is not None and city.strip():
-                matches = list_cities(session, q=city.strip(), limit=1).items
+            if city_query:
+                matches = list_cities(session, q=city_query, limit=1).items
                 if not matches:
-                    raise ToolError(f"City not found: {city}")
+                    raise ToolError(f"City not found: {city_query}")
                 chosen = matches[0]
                 city_code = chosen.insee_code
                 if (
