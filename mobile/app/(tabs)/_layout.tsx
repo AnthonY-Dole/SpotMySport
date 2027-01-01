@@ -79,14 +79,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="favorites"
-        options={{
-          title: 'Favoris',
-          tabBarAccessibilityLabel: 'Favoris',
-          tabBarIcon: ({ focused }) => renderIcon('favorites', focused),
-        }}
-      />
-      <Tabs.Screen
         name="contribute"
         options={{
           title: 'Contribuer',
@@ -94,9 +86,16 @@ export default function TabsLayout() {
           tabBarIcon: ({ focused }) => renderIcon('contribute', focused),
         }}
       />
+      <Tabs.Screen
+        name="favorites"
+        options={{
+          title: 'Favoris',
+          tabBarAccessibilityLabel: 'Favoris',
+          tabBarIcon: ({ focused }) => renderIcon('favorites', focused),
+        }}
+      />
       <Tabs.Screen name="sports" options={{ href: null }} />
       <Tabs.Screen name="search" options={{ href: null }} />
-      <Tabs.Screen name="sources" options={{ href: null }} />
     </Tabs>
   );
 }

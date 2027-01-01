@@ -2,29 +2,21 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import type { Meta, PlaceDetail, PlaceSource } from '@/api/types';
+import type { Meta, PlaceDetail } from '@/api/types';
+import { PhotoCarousel } from '@/features/places/PhotoCarousel';
+import { openDirections } from '@/lib/directions';
 import {
   DIMENSION_LABELS,
   FEATURE_LABELS,
   SPORT_LABELS,
   formatAccessFree,
   formatAccessPublic,
-  formatDate,
   formatNature,
   formatWheelchair,
-  sportLabel,
 } from '@/lib/format';
-import { PhotoCarousel } from '@/features/places/PhotoCarousel';
-import { openDirections } from '@/lib/directions';
 import { sportIcon } from '@/lib/sport-icons';
+import { fonts, softShadow, subtleShadow } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
-
-type PlaceDetailContentProps = {
-  place: PlaceDetail;
-  meta: Meta | null;
-  onClose?: () => void;
-  embedded?: boolean;
-};
 
 const SURFACE_KEYS = new Set(['surface', 'bassin_surface', 'sae_surface']);
 const METER_KEYS = new Set([
@@ -39,28 +31,118 @@ const METER_KEYS = new Set([
   'sae_hauteur',
 ]);
 
-function formatNumber(value: unknown): string {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? String(value) : String(value).replace('.', ',');
-  }
+function formatNumber(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric)) return String(value);
+  if (Number.isInteger(numeric)) return String(numeric);
+  return String(numeric).replace('.', ',');
+}
+
+function formatDimension(key: string, value: number | string): string {
+  const formatted = formatNumber(value);
+  if (SURFACE_KEYS.has(key)) return `${formatted} m²`;
+  if (METER_KEYS.has(key)) return `${formatted} m`;
+  return formatted;
+}
+
+function formatFeature(value: boolean | number | string): string {
+  if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
+  if (typeof value === 'number') return formatNumber(value);
+  if (value !== '' && !Number.isNaN(Number(value))) return formatNumber(value);
   return String(value);
-}
-
-function formatDimension(key: string, value: unknown): string {
-  const text = formatNumber(value);
-  if (SURFACE_KEYS.has(key)) return `${text} m²`;
-  if (METER_KEYS.has(key)) return `${text} m`;
-  return text;
-}
-
-function formatFeature(value: unknown): string {
-  if (value === true) return 'Oui';
-  if (value === false) return 'Non';
-  return formatNumber(value);
 }
 
 function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value);
+}
+
+type ActionPillProps = {
+  label: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+  onPress: () => void;
+  primary?: boolean;
+  accessibilityLabel?: string;
+};
+
+function ActionPill({ label, icon, onPress, primary = false, accessibilityLabel }: ActionPillProps) {
+  const { theme } = useTheme();
+  const { colors } = theme;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionPill,
+        {
+          backgroundColor: primary ? colors.primary : colors.surfaceAlt,
+          borderColor: primary ? colors.primary : colors.border,
+          opacity: pressed ? 0.78 : 1,
+        },
+      ]}
+    >
+      <Ionicons name={icon} size={15} color={primary ? colors.onPrimary : colors.text} />
+      <Text style={[styles.actionText, { color: primary ? colors.onPrimary : colors.text }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+type SectionProps = {
+  title: string;
+  icon?: ComponentProps<typeof Ionicons>['name'];
+  tone?: 'sage' | 'peach';
+  children: ReactNode;
+};
+
+function Section({ title, icon, tone = 'sage', children }: SectionProps) {
+  const { theme } = useTheme();
+  const { colors } = theme;
+  const isPeach = tone === 'peach';
+  return (
+    <View
+      style={[
+        styles.sectionCard,
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          ...subtleShadow,
+        },
+      ]}
+    >
+      <View style={styles.sectionHeader}>
+        {icon ? (
+          <View
+            style={[
+              styles.sectionIcon,
+              { backgroundColor: isPeach ? colors.accentSoft : colors.primarySoft },
+            ]}
+          >
+            <Ionicons name={icon} size={14} color={isPeach ? colors.accent : colors.primary} />
+          </View>
+        ) : null}
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>{title}</Text>
+      </View>
+      <View style={styles.sectionBody}>{children}</View>
+    </View>
+  );
+}
+
+function BodyText({ children }: { children: ReactNode }) {
+  const { theme } = useTheme();
+  return <Text style={[styles.bodyText, { color: theme.colors.text }]}>{children}</Text>;
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  const { theme } = useTheme();
+  const { colors } = theme;
+  return (
+    <View style={[styles.row, { borderTopColor: colors.border }]}>
+      <Text style={[styles.rowLabel, { color: colors.textMuted }]}>{label}</Text>
+      <Text style={[styles.rowValue, { color: colors.text }]}>{value}</Text>
+    </View>
+  );
 }
 
 function LinkText({
@@ -80,121 +162,59 @@ function LinkText({
       onPress={() => {
         Linking.openURL(url).catch(() => undefined);
       }}
-      style={{ minHeight: 44, justifyContent: 'center' }}
+      style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
     >
-      <Text style={[theme.typography.body, { color: theme.colors.primary, fontWeight: '600' }]}>
-        {label}
-      </Text>
+      <Text style={[styles.linkText, { color: theme.colors.primary }]}>{label}</Text>
     </Pressable>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const { theme } = useTheme();
-  const { colors, spacing, typography } = theme;
-  return (
-    <View style={{ gap: spacing.xs }}>
-      <Text style={[typography.subtitle, { color: colors.text, fontSize: 17 }]}>{title}</Text>
-      <View style={{ gap: 6 }}>{children}</View>
-    </View>
-  );
-}
+type DashboardCardProps = {
+  kicker: string;
+  value: string;
+  subtitle: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+  tone?: 'sage' | 'peach';
+};
 
-function BodyText({ children }: { children: ReactNode }) {
+function DashboardCard({ kicker, value, subtitle, icon, tone = 'sage' }: DashboardCardProps) {
   const { theme } = useTheme();
-  return (
-    <Text style={[theme.typography.body, { color: theme.colors.text, lineHeight: 23 }]}>
-      {children}
-    </Text>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  const { theme } = useTheme();
-  const { colors, typography } = theme;
-  return (
-    <View style={styles.row}>
-      <Text style={[typography.body, { color: colors.textMuted, flex: 1 }]}>{label}</Text>
-      <Text style={[typography.body, { color: colors.text, flex: 1, textAlign: 'right' }]}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function SourceEntry({ source }: { source: PlaceSource }) {
-  const { theme } = useTheme();
-  const { colors, spacing, radius } = theme;
-  const label = source.source === 'data_es' ? 'Data ES' : 'OpenStreetMap';
-  const updated = source.source_updated_at ? formatDate(source.source_updated_at) : '';
+  const { colors } = theme;
+  const isPeach = tone === 'peach';
   return (
     <View
-      style={{
-        gap: 2,
-        backgroundColor: colors.background,
-        borderRadius: radius.md,
-        padding: spacing.md,
-      }}
-    >
-      <BodyText>
-        {label} · {source.source_id}
-      </BodyText>
-      <Text style={[theme.typography.caption, { color: colors.textMuted }]}>
-        {source.licence}
-        {updated ? ` · Mis à jour le ${updated}` : ''}
-      </Text>
-      {isHttpUrl(source.source_url) ? (
-        <LinkText label={source.source_url} url={source.source_url} />
-      ) : (
-        <Text style={[theme.typography.caption, { color: colors.textMuted }]}>
-          {source.source_url}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-function ActionPill({
-  label,
-  icon,
-  onPress,
-  primary = false,
-  accessibilityLabel,
-}: {
-  label: string;
-  icon: ComponentProps<typeof Ionicons>['name'];
-  onPress: () => void;
-  primary?: boolean;
-  accessibilityLabel?: string;
-}) {
-  const { theme } = useTheme();
-  const { colors, radius, typography } = theme;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionPill,
+      style={[
+        styles.dashboardCard,
         {
-          backgroundColor: primary ? colors.text : colors.surfaceAlt,
-          borderRadius: radius.full,
-          opacity: pressed ? 0.8 : 1,
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+          ...subtleShadow,
         },
       ]}
     >
-      <Ionicons name={icon} size={15} color={primary ? colors.surface : colors.text} />
-      <Text
-        style={[
-          typography.caption,
-          { color: primary ? colors.surface : colors.text, fontWeight: '600' },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
+      <View style={styles.dashboardHeader}>
+        <View
+          style={[
+            styles.dashboardIcon,
+            { backgroundColor: isPeach ? colors.accentSoft : colors.primarySoft },
+          ]}
+        >
+          <Ionicons name={icon} size={12} color={isPeach ? colors.accent : colors.primary} />
+        </View>
+        <Text style={[styles.dashboardKicker, { color: colors.textMuted }]}>{kicker}</Text>
+      </View>
+      <Text style={[styles.dashboardValue, { color: colors.text }]}>{value}</Text>
+      <Text style={[styles.dashboardSub, { color: colors.textMuted }]}>{subtitle}</Text>
+    </View>
   );
 }
+
+type PlaceDetailContentProps = {
+  place: PlaceDetail;
+  meta: Meta | null;
+  onClose?: () => void;
+  embedded?: boolean;
+};
 
 export function PlaceDetailContent({
   place,
@@ -203,18 +223,23 @@ export function PlaceDetailContent({
   embedded = false,
 }: PlaceDetailContentProps) {
   const { theme } = useTheme();
-  const { colors, spacing, radius, typography } = theme;
+  const { colors } = theme;
 
-  const metaLabels = new Map((meta?.sports ?? []).map((sport) => [sport.key, sport.label]));
-  const labelForSport = (key: string) => metaLabels.get(key) ?? SPORT_LABELS[key] ?? sportLabel(key);
+  const metaLabels = new Map<string, string>();
+  for (const item of meta?.sports ?? []) {
+    metaLabels.set(item.key, item.label);
+  }
+  const labelForSport = (key: string | null | undefined): string => {
+    if (!key) return '';
+    return metaLabels.get(key) ?? SPORT_LABELS[key] ?? key;
+  };
 
-  const headerSports = place.sports.length > 0 ? place.sports : [place.primary_sport];
+  const headerSports =
+    place.sports.length > 0 ? place.sports : place.primary_sport ? [place.primary_sport] : [];
   const siteName =
-    place.site_name &&
-    place.site_name.trim().toLocaleLowerCase() !== place.name.trim().toLocaleLowerCase()
-      ? place.site_name
+    place.site_name && place.site_name.trim().toLowerCase() !== place.name.trim().toLowerCase()
+      ? place.site_name.trim()
       : null;
-
   const description = place.description?.trim() || null;
   const address = place.address?.trim() || null;
   const cityLine = [place.postal_code, place.city_name].filter(Boolean).join(' ');
@@ -226,60 +251,68 @@ export function PlaceDetailContent({
     formatAccessPublic(place.access_public),
     formatWheelchair(place.wheelchair),
   ].filter((line): line is string => Boolean(line));
-  const sports = place.sports.map((key) => ({ key, label: labelForSport(key) }));
-  const rawActivities = place.raw_activities.filter((activity) => activity.trim() !== '');
+  const sports = place.sports.map((key) => ({
+    key,
+    label: labelForSport(key),
+    icon: sportIcon(key),
+  }));
+  const rawActivities = place.raw_activities.map((item) => item.trim()).filter(Boolean);
   const hasSports = sports.length > 0 || rawActivities.length > 0;
-  const featureEntries = Object.entries(place.features);
+  const featureEntries = Object.entries(place.features ?? {});
   const equipmentEntries = Object.entries(place.equipment_breakdown ?? {});
   const equipmentCount = place.equipment_count ?? 1;
-  const dimensionEntries = Object.entries(place.dimensions);
+  const dimensionEntries = Object.entries(place.dimensions ?? {});
   const website = place.website?.trim() || null;
   const phone = place.phone?.trim() || null;
   const openingHours = place.opening_hours?.trim() || null;
-  const updated = formatDate(place.updated_at);
-  const headerLine = [headerSports.map(labelForSport).join(' · '), place.type_famille]
-    .filter((value): value is string => Boolean(value))
+  const headerLine = [
+    headerSports.map(labelForSport).filter(Boolean).join(' · '),
+    place.type_famille,
+  ]
+    .filter(Boolean)
     .join(' · ');
   const coordinates = `${Math.abs(place.lat).toFixed(4)}° ${place.lat >= 0 ? 'N' : 'S'}, ${Math.abs(place.lon).toFixed(4)}° ${place.lon >= 0 ? 'E' : 'O'}`;
-  const osmUrl = `https://www.openstreetmap.org/?mlat=${place.lat}&mlon=${place.lon}#map=17/${place.lat}/${place.lon}`;
 
   const sharePlace = () => {
     Share.share({
-      message: `${place.name}\n${coordinates}\n${osmUrl}`,
+      message: `${place.name}\n${coordinates}`,
     }).catch(() => undefined);
   };
 
+  const accessValue =
+    place.access_free === true ? 'Oui' : place.access_free === false ? 'Non' : '—';
+  const accessSubtitle =
+    place.access_free === true
+      ? 'Entrée gratuite'
+      : place.access_free === false
+        ? 'Accès restreint'
+        : 'Non renseigné';
+  const hasAccessCard =
+    place.access_free !== null && place.access_free !== undefined
+      ? true
+      : accessLines.length > 0;
+  const pmrValue =
+    place.wheelchair === true ? 'Oui' : place.wheelchair === false ? 'Non' : '—';
+  const pmrSubtitle =
+    place.wheelchair === true
+      ? 'Accès adapté'
+      : place.wheelchair === false
+        ? 'Accès réduit'
+        : 'Non renseigné';
+  const hasPmrCard = place.wheelchair !== null && place.wheelchair !== undefined;
+  const typeValue = place.type_name ?? place.type_famille ?? '—';
+  const typeSubtitle =
+    place.type_famille && place.type_famille !== place.type_name
+      ? place.type_famille
+      : 'Installation sportive';
+
   return (
-    <View>
+    <View style={{ backgroundColor: colors.background }}>
       {!embedded ? (
         <View testID="place-hero" style={[styles.hero, { backgroundColor: colors.primarySoft }]}>
-          <View
-            pointerEvents="none"
-            style={[styles.heroPark, { backgroundColor: colors.surface }]}
-          />
-          <View
-            pointerEvents="none"
-            style={[styles.heroWater, { backgroundColor: colors.surface }]}
-          />
-          <View
-            pointerEvents="none"
-            style={[styles.heroRoadA, { backgroundColor: colors.surface }]}
-          />
-          <View
-            pointerEvents="none"
-            style={[styles.heroRoadB, { backgroundColor: colors.surface }]}
-          />
-          <View
-            style={[
-              styles.heroPin,
-              {
-                backgroundColor: colors.accent,
-                borderColor: colors.surface,
-                borderRadius: radius.full,
-                ...styles.heroPinShadow,
-              },
-            ]}
-          >
+          <View style={styles.heroOrbLarge} />
+          <View style={styles.heroOrbSmall} />
+          <View style={[styles.heroPin, { backgroundColor: colors.accent, ...softShadow }]}>
             <Ionicons name="location" size={30} color="#FFFFFF" />
           </View>
         </View>
@@ -287,43 +320,28 @@ export function PlaceDetailContent({
 
       <View
         style={[
+          styles.surface,
           {
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: radius.xl,
-            borderTopRightRadius: radius.xl,
-            paddingHorizontal: spacing.lg,
-            paddingTop: embedded ? spacing.md : 8,
-            paddingBottom: spacing.xl,
-            gap: spacing.lg,
-            marginTop: embedded ? 0 : -28,
+            backgroundColor: colors.background,
+            marginTop: embedded ? 0 : -26,
+            paddingTop: embedded ? 6 : 8,
           },
         ]}
       >
-        {!embedded ? <View style={[styles.handle, { backgroundColor: colors.border }]} /> : null}
+        {!embedded ? <View style={[styles.handle, { backgroundColor: '#D8D2C5' }]} /> : null}
 
-        <View style={[styles.headerRow, { gap: spacing.md }]}>
-          <View
-            style={[
-              styles.pinBadge,
-              { backgroundColor: colors.accentSoft, borderRadius: radius.full },
-            ]}
-          >
+        <View style={styles.headerRow}>
+          <View style={[styles.pinBadge, { backgroundColor: colors.accentSoft }]}>
             <Ionicons name="location" size={21} color={colors.accent} />
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[typography.title, { color: colors.text, fontSize: 22 }]}>
-              {place.name}
-            </Text>
+          <View style={styles.headerText}>
+            <Text style={[styles.title, { color: colors.text }]}>{place.name}</Text>
             {siteName ? (
-              <Text style={[typography.body, { color: colors.textMuted, fontSize: 14 }]}>
-                {siteName}
-              </Text>
+              <Text style={[styles.siteName, { color: colors.textMuted }]}>{siteName}</Text>
             ) : null}
             <View style={styles.coordsRow}>
               <Ionicons name="navigate-outline" size={13} color={colors.textMuted} />
-              <Text style={[typography.caption, { color: colors.textMuted, fontSize: 12 }]}>
-                {coordinates}
-              </Text>
+              <Text style={[styles.coords, { color: colors.textMuted }]}>{coordinates}</Text>
             </View>
           </View>
           {onClose ? (
@@ -334,124 +352,127 @@ export function PlaceDetailContent({
               hitSlop={6}
               style={[
                 styles.closeButton,
-                { backgroundColor: colors.surfaceAlt, borderRadius: radius.full },
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
               ]}
             >
-              <Ionicons name="close" size={19} color={colors.text} />
+              <Ionicons name="close" size={20} color={colors.text} />
             </Pressable>
           ) : null}
         </View>
 
-        <View style={[styles.actionsRow, { gap: spacing.sm }]}>
+        <View style={styles.actionsRow}>
           <ActionPill
             label="Naviguer"
             icon="navigate-outline"
             primary
             accessibilityLabel="Naviguer vers ce lieu"
             onPress={() => {
-              void openDirections({ lat: place.lat, lon: place.lon, name: place.name });
+              openDirections({
+                lat: place.lat,
+                lon: place.lon,
+                name: place.name,
+              });
             }}
           />
           <ActionPill label="Partager" icon="share-social-outline" onPress={sharePlace} />
-          <ActionPill
-            label="OSM"
-            icon="map-outline"
-            accessibilityLabel="Ouvrir dans OpenStreetMap"
-            onPress={() => {
-              Linking.openURL(osmUrl).catch(() => undefined);
-            }}
-          />
         </View>
 
-        {place.photos && place.photos.length > 0 ? (
-          <Section title="Photos">
-            <PhotoCarousel photos={place.photos} />
-          </Section>
-        ) : null}
-
         {headerLine || place.access_free === true ? (
-          <View style={[styles.wrap, { marginTop: -4 }]}>
+          <View style={styles.tagsRow}>
             {headerLine ? (
-              <Text style={[typography.caption, { color: colors.primary, fontSize: 14 }]}>
-                {headerLine}
-              </Text>
+              <Text style={[styles.headerLine, { color: colors.primary }]}>{headerLine}</Text>
             ) : null}
             {place.access_free === true ? (
-              <View
-                style={[
-                  styles.badge,
-                  { backgroundColor: colors.primarySoft, borderRadius: radius.full },
-                ]}
-              >
-                <Ionicons name="checkmark-circle" size={14} color={colors.primary} />
-                <Text style={[typography.caption, { color: colors.primary, fontWeight: '700' }]}>
-                  Accès libre
-                </Text>
+              <View style={[styles.accessBadge, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons name="checkmark-circle" size={13} color={colors.primary} />
+                <Text style={[styles.accessBadgeText, { color: colors.primary }]}>Accès libre</Text>
               </View>
             ) : null}
           </View>
         ) : null}
 
-        {description ? (
-          <Section title="Description">
-            <BodyText>{description}</BodyText>
+        {place.photos && place.photos.length > 0 ? (
+          <Section title="Photos" icon="images-outline" tone="peach">
+            <PhotoCarousel photos={place.photos} />
           </Section>
         ) : null}
 
+        {hasAccessCard || natureLabel || hasType || hasPmrCard ? (
+          <View style={styles.dashboardGrid}>
+            {hasAccessCard ? (
+              <DashboardCard
+                kicker="Accès libre"
+                value={accessValue}
+                subtitle={accessSubtitle}
+                icon="checkmark-circle-outline"
+                tone="sage"
+              />
+            ) : null}
+            {natureLabel ? (
+              <DashboardCard
+                kicker="Nature"
+                value={natureLabel}
+                subtitle={natureLabel === 'Extérieur' ? 'Plein air' : 'En intérieur'}
+                icon="leaf-outline"
+                tone="peach"
+              />
+            ) : null}
+            {hasType ? (
+              <DashboardCard
+                kicker="Type"
+                value={typeValue}
+                subtitle={typeSubtitle}
+                icon="business-outline"
+                tone="sage"
+              />
+            ) : null}
+            {hasPmrCard ? (
+              <DashboardCard
+                kicker="PMR"
+                value={pmrValue}
+                subtitle={pmrSubtitle}
+                icon="accessibility-outline"
+                tone="peach"
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         {hasAddress ? (
-          <Section title="Adresse">
+          <Section title="Adresse" icon="location-outline" tone="sage">
             {address ? <BodyText>{address}</BodyText> : null}
             {cityLine ? <BodyText>{cityLine}</BodyText> : null}
           </Section>
         ) : null}
 
-        {hasType ? (
-          <Section title="Type">
-            {place.type_name ? <BodyText>{place.type_name}</BodyText> : null}
-            {place.type_famille ? <BodyText>{place.type_famille}</BodyText> : null}
-          </Section>
-        ) : null}
-
-        {natureLabel ? (
-          <Section title="Nature">
-            <BodyText>{natureLabel}</BodyText>
+        {description ? (
+          <Section title="Description" icon="document-text-outline" tone="peach">
+            <BodyText>{description}</BodyText>
           </Section>
         ) : null}
 
         {accessLines.length > 0 ? (
-          <Section title="Accès">
+          <Section title="Accès" icon="shield-checkmark-outline" tone="sage">
             {accessLines.map((line) => (
-              <BodyText key={line}>{line}</BodyText>
+              <View key={line} style={styles.accessLine}>
+                <Ionicons name="checkmark-circle-outline" size={15} color={colors.primary} />
+                <Text style={[styles.accessLineText, { color: colors.text }]}>{line}</Text>
+              </View>
             ))}
           </Section>
         ) : null}
 
         {hasSports ? (
-          <Section title="Sports et activités">
+          <Section title="Sports et activités" icon="football-outline" tone="peach">
             {sports.length > 0 ? (
               <View style={styles.wrap}>
                 {sports.map((sport) => (
                   <View
                     key={sport.key}
-                    style={[
-                      styles.sportPill,
-                      {
-                        backgroundColor: colors.primarySoft,
-                        borderRadius: radius.full,
-                      },
-                    ]}
+                    style={[styles.sportPill, { backgroundColor: colors.primarySoft }]}
                   >
-                    <Ionicons
-                      name={sportIcon(sport.key)}
-                      size={14}
-                      color={colors.primary}
-                    />
-                    <Text
-                      style={[
-                        typography.body,
-                        { color: colors.primary, fontSize: 14, fontWeight: '600' },
-                      ]}
-                    >
+                    <Ionicons name={sport.icon} size={14} color={colors.primary} />
+                    <Text style={[styles.sportPillText, { color: colors.primary }]}>
                       {sport.label}
                     </Text>
                   </View>
@@ -459,7 +480,7 @@ export function PlaceDetailContent({
               </View>
             ) : null}
             {rawActivities.length > 0 ? (
-              <Text style={[typography.caption, { color: colors.textMuted }]}>
+              <Text style={[styles.activitiesText, { color: colors.textMuted }]}>
                 Activités déclarées : {rawActivities.join(', ')}
               </Text>
             ) : null}
@@ -467,36 +488,51 @@ export function PlaceDetailContent({
         ) : null}
 
         {equipmentCount > 1 ? (
-          <Section title="Équipements du site">
+          <Section title="Équipements du site" icon="business-outline" tone="sage">
             <BodyText>{equipmentCount} équipements sur ce site</BodyText>
-            {equipmentEntries.map(([label, count]) => (
-              <Row key={label} label={label} value={String(count)} />
+            {equipmentEntries.map(([key, count]) => (
+              <Row key={key} label={key} value={String(count)} />
             ))}
           </Section>
         ) : null}
 
         {featureEntries.length > 0 ? (
-          <Section title="Équipements">
+          <Section title="Équipements" icon="construct-outline" tone="sage">
             {featureEntries.map(([key, value]) => (
-              <Row key={key} label={FEATURE_LABELS[key] ?? key} value={formatFeature(value)} />
-            ))}
-          </Section>
-        ) : null}
-
-        {dimensionEntries.length > 0 ? (
-          <Section title="Dimensions">
-            {dimensionEntries.map(([key, value]) => (
               <Row
                 key={key}
-                label={DIMENSION_LABELS[key] ?? key}
-                value={formatDimension(key, value)}
+                label={FEATURE_LABELS[key] ?? key}
+                value={formatFeature(value as boolean | number | string)}
               />
             ))}
           </Section>
         ) : null}
 
+        {dimensionEntries.length > 0 ? (
+          <Section title="Dimensions" icon="resize-outline" tone="peach">
+            <View style={styles.dimensionGrid}>
+              {dimensionEntries.map(([key, value]) => (
+                <View
+                  key={key}
+                  style={[
+                    styles.dimensionItem,
+                    { backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.dimensionLabel, { color: colors.textMuted }]}>
+                    {DIMENSION_LABELS[key] ?? key}
+                  </Text>
+                  <Text style={[styles.dimensionValue, { color: colors.text }]}>
+                    {formatDimension(key, value as number | string)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </Section>
+        ) : null}
+
         {website ? (
-          <Section title="Site web">
+          <Section title="Site web" icon="globe-outline" tone="sage">
             {isHttpUrl(website) ? (
               <LinkText label={website} url={website} />
             ) : (
@@ -506,27 +542,17 @@ export function PlaceDetailContent({
         ) : null}
 
         {phone ? (
-          <Section title="Téléphone">
+          <Section title="Téléphone" icon="call-outline" tone="peach">
             <LinkText label={phone} url={`tel:${phone}`} accessibilityLabel={phone} />
           </Section>
         ) : null}
 
         {openingHours ? (
-          <Section title="Horaires">
+          <Section title="Horaires" icon="time-outline" tone="sage">
             <BodyText>{openingHours}</BodyText>
           </Section>
         ) : null}
 
-        <Section title="Sources et licences">
-          {place.sources.map((source) => (
-            <SourceEntry key={`${source.source}-${source.source_id}`} source={source} />
-          ))}
-          {updated ? (
-            <Text style={[typography.caption, { color: colors.textMuted }]}>
-              Dernière mise à jour : {updated}
-            </Text>
-          ) : null}
-        </Section>
       </View>
     </View>
   );
@@ -536,122 +562,296 @@ const styles = StyleSheet.create({
   hero: {
     height: 205,
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingBottom: 44,
+    justifyContent: 'center',
     overflow: 'hidden',
   },
-  heroPark: {
+  heroOrbLarge: {
     position: 'absolute',
-    width: 210,
-    height: 130,
-    borderRadius: 70,
-    right: -40,
-    top: 25,
-    opacity: 0.42,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(204,217,182,0.5)',
+    top: -90,
+    left: -70,
   },
-  heroWater: {
+  heroOrbSmall: {
     position: 'absolute',
-    width: 150,
-    height: 90,
-    borderRadius: 50,
-    left: -35,
-    bottom: 18,
-    opacity: 0.3,
-  },
-  heroRoadA: {
-    position: 'absolute',
-    width: 420,
-    height: 18,
-    opacity: 0.55,
-    transform: [{ rotate: '-16deg' }],
-  },
-  heroRoadB: {
-    position: 'absolute',
-    width: 380,
-    height: 12,
-    opacity: 0.42,
-    transform: [{ rotate: '22deg' }],
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: 'rgba(255,254,250,0.55)',
+    bottom: -40,
+    right: -30,
   },
   heroPin: {
     width: 58,
     height: 58,
+    borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 3,
   },
-  heroPinShadow: {
-    shadowColor: '#0F2A1E',
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+  surface: {
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingHorizontal: 18,
+    paddingBottom: 40,
+    gap: 12,
   },
   handle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: 2,
-    marginBottom: -2,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
+    gap: 12,
   },
   pinBadge: {
     width: 42,
     height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontFamily: fonts.extrabold,
+    fontSize: 23,
+    lineHeight: 28,
+    letterSpacing: -0.65,
+  },
+  siteName: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 17,
     marginTop: 2,
   },
   coordsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 1,
+    gap: 5,
+    marginTop: 5,
+  },
+  coords: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    letterSpacing: -0.1,
   },
   closeButton: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     flexWrap: 'wrap',
+    gap: 8,
   },
   actionPill: {
     minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  wrap: {
+  actionText: {
+    fontFamily: fonts.bold,
+    fontSize: 12.5,
+    letterSpacing: -0.15,
+  },
+  tagsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
+    marginTop: -2,
   },
-  badge: {
+  headerLine: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
+    letterSpacing: -0.15,
+  },
+  accessBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  accessBadgeText: {
+    fontFamily: fonts.bold,
+    fontSize: 10.5,
+  },
+  dashboardGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  dashboardCard: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 13,
+    gap: 3,
+  },
+  dashboardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  dashboardIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dashboardKicker: {
+    fontFamily: fonts.extrabold,
+    fontSize: 9.5,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    flexShrink: 1,
+  },
+  dashboardValue: {
+    fontFamily: fonts.extrabold,
+    fontSize: 19,
+    lineHeight: 24,
+    letterSpacing: -0.5,
+  },
+  dashboardSub: {
+    fontFamily: fonts.medium,
+    fontSize: 10.5,
+    lineHeight: 14,
+  },
+  sectionCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 14,
+    gap: 9,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  sectionIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionTitle: {
+    fontFamily: fonts.extrabold,
+    fontSize: 10.5,
+    letterSpacing: 0.9,
+    textTransform: 'uppercase',
+  },
+  sectionBody: {
+    gap: 7,
+  },
+  bodyText: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  linkText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 21,
+    textDecorationLine: 'underline',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 10,
+    paddingTop: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  rowLabel: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  rowValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  accessLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  accessLineText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  wrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
   },
   sportPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
-  row: {
+  sportPillText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
+    letterSpacing: -0.1,
+  },
+  activitiesText: {
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+    lineHeight: 17,
+  },
+  dimensionGrid: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    flexWrap: 'wrap',
     gap: 8,
+  },
+  dimensionItem: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  dimensionLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 10.5,
+    lineHeight: 14,
+  },
+  dimensionValue: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 15,
+    lineHeight: 20,
   },
 });

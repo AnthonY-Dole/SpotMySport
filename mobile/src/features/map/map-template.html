@@ -494,13 +494,13 @@
 
         function drawMarkerImage(sport, selected) {
           var id = 'marker-' + sport + (selected ? '-selected' : '');
-          if (map.hasImage && map.hasImage(id)) return;
+          if (map.hasImage(id)) return;
           var p = currentPalette;
           var ratio = 2;
           var width = selected ? 46 : 34;
           var height = selected ? 58 : 44;
           var cx = width / 2;
-          var r = selected ? 16 : 12.4;
+          var r = selected ? 16.5 : 12.8;
           var cy = r + 3;
           var tipY = height - 2;
           var canvas = document.createElement('canvas');
@@ -512,31 +512,30 @@
           ctx.beginPath();
           ctx.moveTo(cx, tipY);
           ctx.lineTo(cx + r * Math.cos(Math.PI - a), cy + r * Math.sin(Math.PI - a));
-          ctx.arc(cx, cy, r, Math.PI - a, a + Math.PI * 2, false);
+          ctx.arc(cx, cy, r, Math.PI - a, a + 2 * Math.PI, false);
           ctx.closePath();
           ctx.shadowColor = 'rgba(15, 32, 22, 0.28)';
           ctx.shadowBlur = 7;
           ctx.shadowOffsetY = 4;
-          ctx.fillStyle = selected ? '#1F4937' : pinColor(sport);
+          ctx.fillStyle = '#1F4937';
           ctx.fill();
           ctx.shadowColor = 'transparent';
           ctx.shadowBlur = 0;
           ctx.shadowOffsetY = 0;
-          ctx.lineWidth = selected ? 2.8 : 2.4;
+          ctx.lineWidth = selected ? 3 : 2.6;
           ctx.strokeStyle = p.selectedStroke || '#FFFDF8';
           ctx.stroke();
-          var innerR = selected ? 9.2 : 7.4;
           ctx.beginPath();
-          ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+          ctx.arc(cx, cy, selected ? 9.6 : 7.4, 0, Math.PI * 2);
           ctx.fillStyle = '#FFFEFB';
           ctx.fill();
-          if (selected) {
-            drawPine(ctx, cx, cy, p.selectedDot || '#D96B2B');
-          } else {
-            drawGlyph(ctx, sport, cx, cy, pinColor(sport));
-          }
-          var data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          map.addImage(id, data, { pixelRatio: ratio });
+          ctx.beginPath();
+          ctx.arc(cx, cy, selected ? 3.6 : 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = '#1F4937';
+          ctx.fill();
+          map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), {
+            pixelRatio: ratio,
+          });
         }
 
         function ensureClusterImages(data) {

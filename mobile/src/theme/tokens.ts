@@ -116,26 +116,5 @@ export const lightTheme: Theme = {
   typography,
 };
 
-export const darkTheme: Theme = {
-  scheme: 'dark',
-  colors: {
-    background: '#0E1512',
-    surface: '#16201B',
-    surfaceAlt: '#1D2A24',
-    text: '#F3F6F3',
-    textMuted: '#A2AFA8',
-    primary: '#4E9B76',
-    primarySoft: '#1B3528',
-    onPrimary: '#FBFDF9',
-    accent: '#E8A15D',
-    accentSoft: '#33261B',
-    border: '#2C3B33',
-    danger: '#F08A70',
-    success: '#63D49B',
-  },
-  spacing,
-  radius,
-  typography,
-};
 
 export const sportColors: Record<string, string> = sportColorsJson;

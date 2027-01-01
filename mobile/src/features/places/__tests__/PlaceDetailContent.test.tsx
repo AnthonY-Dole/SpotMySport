@@ -77,7 +77,7 @@ function renderDetail(
   );
 }
 
-test('renders only the header and sources for a minimal place', async () => {
+test('renders only the header for a minimal place', async () => {
   await renderDetail(
     makePlace({
       site_name: null,
@@ -93,7 +93,7 @@ test('renders only the header and sources for a minimal place', async () => {
   );
 
   expect(screen.getByText('Terrain de football')).toBeTruthy();
-  expect(screen.getByText('Sources et licences')).toBeTruthy();
+  expect(screen.queryByText('Sources et licences')).toBeNull();
 
   for (const hidden of [
     'Horaires',
@@ -192,13 +192,11 @@ test('renders every available section and never calls a non-free place paid', as
   expect(screen.getByText('Horaires')).toBeTruthy();
   expect(screen.getByText('Lun-Ven 08:00-20:00')).toBeTruthy();
 
-  expect(screen.getByText('Sources et licences')).toBeTruthy();
-  expect(screen.getByText(/Data ES/)).toBeTruthy();
-  expect(screen.getByText(/OpenStreetMap/)).toBeTruthy();
-  expect(screen.getByText(/Licence Ouverte \/ Etalab 2\.0/)).toBeTruthy();
-  expect(screen.getByText(/ODbL 1\.0/)).toBeTruthy();
-  expect(screen.getByText(/15\/01\/2026/)).toBeTruthy();
-  expect(screen.getByText(/Dernière mise à jour : 03\/02\/2026/)).toBeTruthy();
+  expect(screen.queryByText('Sources et licences')).toBeNull();
+  expect(screen.queryByText(/Data ES/)).toBeNull();
+  expect(screen.queryByText(/OpenStreetMap/)).toBeNull();
+  expect(screen.queryByText(/Licence Ouverte/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ouvrir dans OpenStreetMap' })).toBeNull();
 
   openURL.mockRestore();
 });

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -40,7 +39,7 @@ import {
 import type { SearchFilters } from '@/lib/filters';
 import { sportShortLabel } from '@/lib/format';
 import { sportIcon } from '@/lib/sport-icons';
-import { fonts, gradients, softShadow, subtleShadow } from '@/theme/tokens';
+import { fonts, gradients, softShadow } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Camera = { bbox: Bbox; zoom: number };
@@ -65,7 +64,7 @@ export function MapExplorer({
   showSportChips = true,
   showFilterButton = true,
 }: MapExplorerProps) {
-  const { theme, toggle } = useTheme();
+  const { theme } = useTheme();
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -169,7 +168,7 @@ export function MapExplorer({
 
   useEffect(() => {
     if (!mapReady) return;
-    mapRef.current?.send({ type: 'setStyle', scheme: theme.scheme });
+    mapRef.current?.send({ type: 'setStyle', scheme: 'light' });
   }, [mapReady, theme.scheme]);
 
   useEffect(() => {
@@ -339,7 +338,6 @@ export function MapExplorer({
 
   const tabbarBottom = Math.max(insets.bottom, 22);
   const cardBottom = tabbarBottom + 64 + 14;
-  const attributionBottom = selectedFeature ? cardBottom + 112 + 10 : cardBottom;
 
   const renderChipContent = (
     label: string,
@@ -542,38 +540,6 @@ export function MapExplorer({
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Changer le fond de carte"
-            onPress={toggle}
-            style={({ pressed }) => [
-              styles.tool,
-              {
-                backgroundColor: theme.scheme === 'dark' ? colors.surface : 'rgba(255,254,250,0.95)',
-                borderColor: theme.scheme === 'dark' ? colors.border : 'rgba(255,255,255,0.9)',
-                opacity: pressed ? 0.82 : 1,
-                ...subtleShadow,
-              },
-            ]}
-          >
-            <Ionicons name="layers-outline" size={18} color="#2A3B30" />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Informations sur l'application"
-            onPress={() => router.push('/sources')}
-            style={({ pressed }) => [
-              styles.tool,
-              {
-                backgroundColor: theme.scheme === 'dark' ? colors.surface : 'rgba(255,254,250,0.95)',
-                borderColor: theme.scheme === 'dark' ? colors.border : 'rgba(255,255,255,0.9)',
-                opacity: pressed ? 0.82 : 1,
-                ...subtleShadow,
-              },
-            ]}
-          >
-            <Ionicons name="information-circle-outline" size={19} color="#2A3B30" />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
             accessibilityLabel="Ma position"
             onPress={locate}
             style={({ pressed }) => [styles.toolShadow, { opacity: pressed ? 0.85 : 1 }]}
@@ -588,19 +554,6 @@ export function MapExplorer({
             </LinearGradient>
           </Pressable>
         </View>
-      ) : null}
-
-      {!detailOpen ? (
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="© OpenStreetMap contributors"
-          onPress={() => {
-            Linking.openURL('https://www.openstreetmap.org/copyright').catch(() => undefined);
-          }}
-          style={[styles.attribution, { bottom: attributionBottom }]}
-        >
-          <Text style={styles.attributionText}>© OpenStreetMap contributors</Text>
-        </Pressable>
       ) : null}
 
       {selectedFeature && !detailOpen ? (
@@ -760,20 +713,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 26,
     overflow: 'hidden',
-  },
-  attribution: {
-    position: 'absolute',
-    right: 18,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(253,252,247,0.88)',
-    zIndex: 4,
-  },
-  attributionText: {
-    fontFamily: fonts.semibold,
-    fontSize: 8.5,
-    color: '#647168',
   },
   cardWrap: {
     position: 'absolute',
