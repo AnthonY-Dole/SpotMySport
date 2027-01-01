@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from geoalchemy2 import Geography
+from geoalchemy2 import Geography, Geometry
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -57,6 +57,10 @@ class Place(Base):
     region_name: Mapped[str | None] = mapped_column(Text)
     location: Mapped[Any] = mapped_column(
         Geography(geometry_type="POINT", srid=4326, spatial_index=False), nullable=False
+    )
+    route_geometry: Mapped[Any | None] = mapped_column(
+        Geometry(geometry_type="MULTILINESTRING", srid=4326, spatial_index=False),
+        nullable=True,
     )
     access_free: Mapped[bool | None] = mapped_column(Boolean)
     access_public: Mapped[bool | None] = mapped_column(Boolean)
