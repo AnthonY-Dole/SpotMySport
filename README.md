@@ -121,6 +121,35 @@ The API lives under `/api/v1`; interactive documentation is at [`/docs`](https:/
 | `GET` | `/places/{id}` | place detail with sources |
 | `POST` | `/contributions` | submit a new place or report an error |
 
+## MCP endpoint
+
+Any AI client that supports a remote MCP server over **Streamable HTTP** can plug into the
+read-only endpoint `https://spot-my-sport.vercel.app/mcp` (local:
+`http://localhost:8000/mcp`). No authentication is required.
+
+```json
+{
+  "mcpServers": {
+    "spotmysport": {
+      "type": "http",
+      "url": "https://spot-my-sport.vercel.app/mcp"
+    }
+  }
+}
+```
+
+Tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `search_places` | Find facilities by `city` name (radius in km around the city centre, default 10) or by `lat`/`lon` + `radius_km`, with `sport`, `q`, `nature`, `access_free`, `wheelchair`, `features` and `type_famille` filters |
+| `get_place` | Full detail of a place by `place_id` (address, opening hours, website, sources) |
+| `find_cities` | Resolve a French city name to its INSEE code, coordinates and place count |
+| `get_meta` | List valid sports, facility types, natures and equipment features |
+
+No stdio bridge or legacy SSE transport is provided; clients must support MCP Streamable
+HTTP.
+
 ## Ingestion & data quality
 
 - **Data ES is canonical.** Facilities are grouped by installation (`inst_numero`) into one place: four tennis courts become one spot with `equipment_count = 4` and an equipment breakdown.
