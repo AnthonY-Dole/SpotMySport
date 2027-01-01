@@ -70,6 +70,12 @@ describe('labels', () => {
     expect(SPORT_LABELS.sports_glace).toBe('Sports de glace');
     expect(SPORT_SHORT_LABELS.petanque).toBe('Pétanque');
     expect(SPORT_SHORT_LABELS.sports_glace).toBe('Glace');
+    expect(SPORT_LABELS.cyclisme).toBe('Vélo');
+    expect(SPORT_LABELS.bmx).toBe('BMX');
+    expect(SPORT_LABELS.vtt).toBe('VTT');
+    expect(SPORT_SHORT_LABELS.cyclisme).toBe('Vélo');
+    expect(SPORT_SHORT_LABELS.bmx).toBe('BMX');
+    expect(SPORT_SHORT_LABELS.vtt).toBe('VTT');
     expect(FEATURE_LABELS.douche).toBe('Douche');
     expect(FEATURE_LABELS.vestiaires).toBe('Vestiaires');
     expect(DIMENSION_LABELS.longueur).toBe('Longueur');
@@ -85,5 +91,8 @@ describe('labels', () => {
     for (const label of Object.values(SPORT_SHORT_LABELS)) {
       expect(template).toContain(`'${label}'`);
     }
+    expect(template).toContain("'trails-layer'");
+    expect(template).toContain("['==', ['get', 'kind'], 'trail']");
+    expect(template).toContain("map.on('click', 'trails-layer', onPlaceClick)");
   });
 });

@@ -25,6 +25,7 @@ import { SearchPill } from '@/components/SearchPill';
 import { MapWebView } from '@/features/map/MapWebView';
 import type { MapHandle } from '@/features/map/MapWebView';
 import type { Bbox, MapToRnMessage } from '@/features/map/bridge';
+import { countVisiblePlaces } from '@/features/map/map-features';
 import { PlaceSheet } from '@/features/map/PlaceSheet';
 import { SpotCard } from '@/features/map/SpotCard';
 import { PlaceSuggestions } from '@/features/search/PlaceSuggestions';
@@ -136,11 +137,7 @@ export function MapExplorer({
   });
 
   const visibleTotal = useMemo(
-    () =>
-      mapQuery.data?.features.reduce(
-        (total, feature) => total + (isPlaceFeature(feature) ? 1 : feature.properties.count),
-        0,
-      ) ?? 0,
+    () => countVisiblePlaces(mapQuery.data?.features ?? []),
     [mapQuery.data],
   );
 

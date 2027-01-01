@@ -20,6 +20,8 @@ const SPORT_ICONS: Record<string, IoniconName> = {
   street_workout: 'barbell',
   multisports: 'apps',
   cyclisme: 'bicycle',
+  bmx: 'bicycle',
+  vtt: 'bicycle',
   sports_combat: 'flame',
   sports_nautiques: 'boat',
   tir: 'locate',

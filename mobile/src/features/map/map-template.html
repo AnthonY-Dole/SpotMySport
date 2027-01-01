@@ -57,6 +57,8 @@
           street_workout: 'Street',
           multisports: 'Multi-sports',
           cyclisme: 'Vélo',
+          bmx: 'BMX',
+          vtt: 'VTT',
           sports_combat: 'Combat',
           sports_nautiques: 'Nautique',
           tir: 'Tir',
@@ -341,7 +343,7 @@
             ctx.stroke();
             return;
           }
-          if (sport === 'cyclisme') {
+          if (sport === 'cyclisme' || sport === 'bmx' || sport === 'vtt') {
             ctx.beginPath();
             ctx.arc(cx - 4, cy + 2, 2.6, 0, Math.PI * 2);
             ctx.arc(cx + 4, cy + 2, 2.6, 0, Math.PI * 2);
@@ -714,6 +716,22 @@
               },
             });
           }
+          if (!map.getLayer('trails-layer')) {
+            map.addLayer({
+              id: 'trails-layer',
+              type: 'line',
+              source: 'spots',
+              filter: ['==', ['get', 'kind'], 'trail'],
+              layout: {
+                'line-cap': 'round',
+                'line-join': 'round',
+              },
+              paint: {
+                'line-color': SPORT_COLORS.vtt,
+                'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 15, 4],
+              },
+            });
+          }
           if (!map.getLayer('places-layer')) {
             map.addLayer({
               id: 'places-layer',
@@ -906,11 +924,12 @@
         }
 
         map.on('click', 'clusters-layer', onClusterClick);
+        map.on('click', 'trails-layer', onPlaceClick);
         map.on('click', 'places-layer', onPlaceClick);
         map.on('click', 'selected-layer', onPlaceClick);
         map.on('click', 'selected-chip-layer', onPlaceClick);
 
-        ['places-layer', 'selected-layer', 'selected-chip-layer', 'clusters-layer'].forEach(function (layerId) {
+        ['trails-layer', 'places-layer', 'selected-layer', 'selected-chip-layer', 'clusters-layer'].forEach(function (layerId) {
           map.on('mouseenter', layerId, function () {
             map.getCanvas().style.cursor = 'pointer';
           });
