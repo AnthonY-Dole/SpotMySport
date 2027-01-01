@@ -155,7 +155,7 @@ Data notes: `access_free = false` means “not declared free”, not necessarily
 
 ## Known limitations
 
-- Sports facilities only — no hiking/trail routes yet.
+- Sports facilities and official OSM MTB trails (`route=mtb`) only — no hiking or other routes yet.
 - iOS release is an unsigned IPA (re-sign with an Apple account to install on a physical device).
 - Contributions are stored as `pending` and are not yet moderated in an admin UI.
 - OSM/Data ES coverage varies by territory; OpenFreeMap is a free service maintained by a single person.
