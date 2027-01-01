@@ -14,6 +14,9 @@ jobs:
     defaults:
       run:
         working-directory: mobile
+    env:
+      EXPO_PUBLIC_API_URL: https://spot-my-sport.vercel.app
+      CI: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,30 +24,19 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - name: Install dependencies
         run: npm ci
-      - name: Build Android APK with EAS
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          npx --yes eas-cli@latest build \
-            -p android \
-            --profile preview \
-            --non-interactive \
-            --wait \
-            --json > /tmp/eas-build.json
-      - name: Download APK
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request
-          data = json.load(open('/tmp/eas-build.json'))
-          build = data[0] if isinstance(data, list) else data
-          artifacts = build.get('artifacts') or {}
-          url = artifacts.get('buildUrl') or artifacts.get('applicationArchiveUrl')
-          if not url:
-              raise SystemExit(f'No APK URL in EAS output: {build}')
-          urllib.request.urlretrieve(url, 'SpotMySport-android.apk')
-          PY
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --no-install
+      - name: Build Android APK
+        run: bash ./gradlew assembleRelease --no-daemon
+        working-directory: mobile/android
+      - name: Prepare APK artifact
+        run: cp android/app/build/outputs/apk/release/app-release.apk SpotMySport-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SpotMySport-android-apk
