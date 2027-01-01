@@ -8,7 +8,8 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.domain.parsing import clean_text
+from app.config import get_settings
+from app.domain.parsing import clean_text, parse_coordinates
 from app.ingestion.adapters.data_es import download_csv, iter_rows
 from app.ingestion.adapters.osm import (
     fetch_department,
@@ -21,6 +22,7 @@ from app.ingestion.apply import (
     refresh_reference_tables,
     retire_missing_data_es,
 )
+from app.ingestion.geocode import DataEsGeocoder
 from app.ingestion.normalize import (
     NormalizedPlace,
     aggregate_data_es_group,
@@ -82,8 +84,16 @@ def run_data_es(
             stats.to_dict(),
         )
 
+    owns_client = client is None
+    http = client or httpx.Client(
+        follow_redirects=True,
+        timeout=120.0,
+        headers={"User-Agent": get_settings().user_agent},
+    )
+    geocoder: DataEsGeocoder | None = None
     try:
-        path = download_csv(cache_dir, force=force, client=client)
+        path = download_csv(cache_dir, force=force, client=http)
+        geocoder = DataEsGeocoder(cache_dir, http)
         buffered: list[NormalizedPlace] = []
         current_items: list[NormalizedPlace] = []
         current_key: str | None = None
@@ -118,6 +128,18 @@ def run_data_es(
                         flush_buffered(last_source_id)
                 current_key = group_key
             try:
+                if (
+                    parse_coordinates(
+                        row.get("equip_coordonnees"), row.get("equip_x"), row.get("equip_y")
+                    )
+                    is None
+                ):
+                    coordinates = geocoder.geocode_row(row) if geocoder else None
+                    if coordinates is not None:
+                        row = {
+                            **row,
+                            "equip_coordonnees": f"{coordinates[0]}, {coordinates[1]}",
+                        }
                 item = normalize_data_es_row(row)
             except Exception:
                 stats.errors += 1
@@ -145,6 +167,11 @@ def run_data_es(
             finish_run(session, run_id, "failed", stats, error=str(exc))
             session.commit()
         raise
+    finally:
+        if geocoder is not None:
+            geocoder.close()
+        if owns_client:
+            http.close()
 
 
 @dataclass

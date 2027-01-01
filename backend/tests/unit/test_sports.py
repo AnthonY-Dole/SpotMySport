@@ -7,6 +7,7 @@ from app.domain.sports import (
     canonical_sports,
     osm_sports,
     sport_label,
+    street_workout_hint,
 )
 
 
@@ -44,6 +45,16 @@ def test_canonical_sports_covers_combat_nautical_and_outdoor_labels() -> None:
     assert canonical_sports(["Judo, Karaté"]) == ("sports_combat", ["sports_combat"])
     assert canonical_sports(["Voile", "Canoë"]) == ("sports_nautiques", ["sports_nautiques"])
     assert canonical_sports(["Parcours sportif"]) == ("street_workout", ["street_workout"])
+    assert canonical_sports(
+        ["Activités de forme et de santé", "Tennis de table"],
+        "Parcours sportif/santé",
+        "Parcours sportif/santé",
+    ) == ("street_workout", ["street_workout", "tennis_de_table"])
+    assert canonical_sports(
+        ["Musculation"], "Salle ou terrain spécialisé", "Aire de fitness/street workout"
+    ) == ("street_workout", ["street_workout", "fitness"])
+    assert street_workout_hint("Barres fixes (x3)") is True
+    assert street_workout_hint("PRESENCE DE BARRES DE DANSE ET DE MIROIRS") is False
     assert canonical_sports(["VTT"]) == ("cyclisme", ["cyclisme"])
     assert canonical_sports(["Piste d'athlétisme"]) == ("athletisme", ["athletisme"])
     assert canonical_sports(["Escalade"]) == ("escalade", ["escalade"])

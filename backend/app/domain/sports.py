@@ -40,6 +40,22 @@ SPORTS: tuple[Sport, ...] = (
 SPORT_KEYS: frozenset[str] = frozenset(sport.key for sport in SPORTS)
 _LABELS: dict[str, str] = {sport.key: sport.label for sport in SPORTS}
 
+STREET_WORKOUT_KEYWORDS: tuple[str, ...] = (
+    "street workout",
+    "calisthenics",
+    "callisthenie",
+    "parcours sportif",
+    "parcours sante",
+    "parcours de sante",
+    "agres",
+    "barre de traction",
+    "barres de traction",
+    "barre fixe",
+    "barres fixes",
+    "tractions",
+    "dips",
+)
+
 # Order matters: "tennis de table" must be tested before "tennis".
 _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tennis_de_table", ("tennis de table",)),
@@ -56,8 +72,8 @@ _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("sports_glace", ("patinoire", "sports de glace", "glace")),
     ("petanque", ("petanque", "boules", "boulodrome")),
     ("skatepark", ("skate", "roller")),
+    ("street_workout", STREET_WORKOUT_KEYWORDS),
     ("fitness", ("fitness", "musculation")),
-    ("street_workout", ("street workout", "parcours sportif", "agres")),
     ("multisports", ("multisport",)),
     ("cyclisme", ("cyclisme", "vtt", "velo", "bmx", "cyclable")),
     (
@@ -150,6 +166,14 @@ def _map_label(label: str) -> str | None:
     return None
 
 
+def street_workout_hint(*values: str | None) -> bool:
+    for value in values:
+        key = normalise_key(value or "")
+        if key and any(keyword in key for keyword in STREET_WORKOUT_KEYWORDS):
+            return True
+    return False
+
+
 def canonical_sports(
     activities: Sequence[str],
     type_famille: str | None = None,
@@ -160,13 +184,16 @@ def canonical_sports(
         mapped = _map_label(activity)
         if mapped is not None and mapped not in keys:
             keys.append(mapped)
-    if not keys:
-        for fallback in (type_famille, type_name):
-            if fallback:
-                mapped = _map_label(fallback)
-                if mapped is not None:
-                    keys.append(mapped)
-                    break
+    type_keys: list[str] = []
+    for fallback in (type_famille, type_name):
+        if fallback:
+            mapped = _map_label(fallback)
+            if mapped is not None and mapped not in type_keys:
+                type_keys.append(mapped)
+    if "street_workout" in keys or "street_workout" in type_keys:
+        keys = ["street_workout"] + [key for key in (*keys, *type_keys) if key != "street_workout"]
+    elif not keys:
+        keys = type_keys[:1]
     if not keys:
         keys.append("autre")
     return keys[0], keys

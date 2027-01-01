@@ -16,7 +16,7 @@ from app.domain.parsing import (
     parse_nature,
     split_activities,
 )
-from app.domain.sports import canonical_sports, osm_sports
+from app.domain.sports import canonical_sports, osm_sports, street_workout_hint
 
 LEISURE_TYPE_FAMILLE: dict[str, str] = {
     "pitch": "Terrain de sports",
@@ -240,7 +240,10 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         return None
     lat, lon = coordinates
     raw_activities = split_activities(row.get("aps_name"))
-    primary_sport, sports = canonical_sports(raw_activities, type_famille, type_name)
+    mapping_activities = list(raw_activities)
+    if street_workout_hint(row.get("equip_nom"), row.get("inst_nom"), row.get("equip_obs")):
+        mapping_activities.insert(0, "Street workout")
+    primary_sport, sports = canonical_sports(mapping_activities, type_famille, type_name)
     return NormalizedPlace(
         source="data_es",
         source_id=source_id,
@@ -345,6 +348,11 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
         primary_sport = fallback[0]
         sports = [fallback[0]]
         raw_activities = [fallback[1]]
+    if leisure == "fitness_station":
+        primary_sport = "street_workout"
+        sports = ["street_workout"] + [
+            sport for sport in sports if sport not in {"street_workout", "fitness"}
+        ]
 
     indoor_tokens = {
         value for value in (lower_tag("indoor"), lower_tag("location")) if value is not None

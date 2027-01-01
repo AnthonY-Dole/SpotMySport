@@ -73,6 +73,23 @@ def test_normalize_way_uses_center_and_leisure_mapping() -> None:
     assert item.sports == ("skatepark",)
 
 
+def test_normalize_fitness_station_as_street_workout() -> None:
+    element: dict[str, Any] = {
+        "type": "way",
+        "id": 43,
+        "center": {"lat": 43.7017, "lon": 7.1630},
+        "tags": {
+            "leisure": "fitness_station",
+            "sport": "fitness",
+            "name": "Parc des Constellations",
+        },
+    }
+    item = normalize_osm_element(element)
+    assert item is not None
+    assert item.primary_sport == "street_workout"
+    assert item.sports == ("street_workout",)
+
+
 def test_normalize_relation_and_indoor_access_fields() -> None:
     element: dict[str, Any] = {
         "type": "relation",
