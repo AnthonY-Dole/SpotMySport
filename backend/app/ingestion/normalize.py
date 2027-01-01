@@ -342,9 +342,11 @@ def _normalize_mtb_trail(
     points = [pair for line in lines for pair in line]
     lat = sum(pair[0] for pair in points) / len(points)
     lon = sum(pair[1] for pair in points) / len(points)
-    wkt = "MULTILINESTRING(" + ",".join(
-        "(" + ",".join(f"{pair[1]} {pair[0]}" for pair in line) + ")" for line in lines
-    ) + ")"
+    wkt = (
+        "MULTILINESTRING("
+        + ",".join("(" + ",".join(f"{pair[1]} {pair[0]}" for pair in line) + ")" for line in lines)
+        + ")"
+    )
     source_id = f"{element_type}/{element_id}"
     fee = lower_tag("fee")
     access_free = True if fee == "no" else False if fee == "yes" else None
@@ -420,9 +422,7 @@ def normalize_osm_element(
         return None
 
     if element_type == "relation" and lower_tag("route") == "mtb":
-        return _normalize_mtb_trail(
-            element, tags, name, element_type, element_id, department_code
-        )
+        return _normalize_mtb_trail(element, tags, name, element_type, element_id, department_code)
 
     if element_type == "node":
         raw_lat, raw_lon = element.get("lat"), element.get("lon")
@@ -464,9 +464,7 @@ def normalize_osm_element(
         or lower_tag("track") == "pump_track"
     ):
         primary_sport = "bmx"
-        sports = ["bmx"] + [
-            sport for sport in sports if sport not in {"bmx", "cyclisme", "autre"}
-        ]
+        sports = ["bmx"] + [sport for sport in sports if sport not in {"bmx", "cyclisme", "autre"}]
     elif primary_sport == "autre":
         fallback = _LEISURE_SPORT_FALLBACK.get(leisure)
         if fallback is None:

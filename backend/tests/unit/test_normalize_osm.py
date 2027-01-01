@@ -259,15 +259,23 @@ def test_normalize_mtb_trail_relation_with_geometry_and_bmx_priority() -> None:
             "opening_hours": "24/7",
         },
         "members": [
-            {"type": "way", "ref": 1, "geometry": [
-                {"lat": 45.1, "lon": 6.1},
-                {"lat": 45.1, "lon": 6.1},
-                {"lat": 45.2, "lon": 6.2},
-            ]},
-            {"type": "way", "ref": 2, "geometry": [
-                {"lat": 45.3, "lon": 6.3},
-                {"lat": 45.4, "lon": 6.4},
-            ]},
+            {
+                "type": "way",
+                "ref": 1,
+                "geometry": [
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.2, "lon": 6.2},
+                ],
+            },
+            {
+                "type": "way",
+                "ref": 2,
+                "geometry": [
+                    {"lat": 45.3, "lon": 6.3},
+                    {"lat": 45.4, "lon": 6.4},
+                ],
+            },
         ],
     }
     item = normalize_osm_element(element, department_code="73")
@@ -293,11 +301,18 @@ def test_normalize_mtb_trail_relation_with_geometry_and_bmx_priority() -> None:
 
 def test_normalize_mtb_trail_unknown_fee_and_invalid_cases() -> None:
     valid = {
-        "type": "relation", "id": 9002,
+        "type": "relation",
+        "id": 9002,
         "tags": {"type": "route", "route": "mtb", "name": "Boucle"},
-        "members": [{"type": "way", "geometry": [
-            {"lat": 45.1, "lon": 6.1}, {"lat": 45.2, "lon": 6.2},
-        ]}],
+        "members": [
+            {
+                "type": "way",
+                "geometry": [
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.2, "lon": 6.2},
+                ],
+            }
+        ],
     }
     item = normalize_osm_element(valid, department_code="73")
     assert item is not None
@@ -308,32 +323,56 @@ def test_normalize_mtb_trail_unknown_fee_and_invalid_cases() -> None:
         {**valid, "tags": {"type": "route", "route": "mtb"}},
         {**valid, "tags": {**valid["tags"], "access": "private"}},
         {**valid, "members": []},
-        {**valid, "members": [{"type": "way", "geometry": [
-            {"lat": 45.1, "lon": 6.1}, {"lat": 45.1, "lon": 6.1},
-        ]}]},
+        {
+            **valid,
+            "members": [
+                {
+                    "type": "way",
+                    "geometry": [
+                        {"lat": 45.1, "lon": 6.1},
+                        {"lat": 45.1, "lon": 6.1},
+                    ],
+                }
+            ],
+        },
     ):
         assert normalize_osm_element(invalid, department_code="73") is None
 
 
 def test_normalize_osm_bmx_pump_track_and_mixed_sports() -> None:
-    bmx = normalize_osm_element({
-        "type": "node", "id": 10, "lat": 45.0, "lon": 4.0,
-        "tags": {"leisure": "track", "sport": "bmx", "name": "Pump track"},
-    })
+    bmx = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 10,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "track", "sport": "bmx", "name": "Pump track"},
+        }
+    )
     assert bmx is not None
     assert bmx.primary_sport == "bmx"
     assert bmx.sports == ("bmx",)
-    mixed = normalize_osm_element({
-        "type": "node", "id": 11, "lat": 45.0, "lon": 4.0,
-        "tags": {"leisure": "skatepark", "sport": "skateboard;bmx", "name": "Skate & BMX"},
-    })
+    mixed = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 11,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "skatepark", "sport": "skateboard;bmx", "name": "Skate & BMX"},
+        }
+    )
     assert mixed is not None
     assert mixed.primary_sport == "bmx"
     assert mixed.sports == ("bmx", "skatepark")
-    pump_tag = normalize_osm_element({
-        "type": "node", "id": 12, "lat": 45.0, "lon": 4.0,
-        "tags": {"leisure": "track", "cycling": "pump_track", "name": "Pumptrack"},
-    })
+    pump_tag = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 12,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "track", "cycling": "pump_track", "name": "Pumptrack"},
+        }
+    )
     assert pump_tag is not None
     assert pump_tag.primary_sport == "bmx"
     assert pump_tag.sports == ("bmx",)

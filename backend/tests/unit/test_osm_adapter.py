@@ -43,7 +43,9 @@ def test_fetch_department_trails_does_not_cache_and_retries(
             return httpx.Response(429)
         return httpx.Response(200, json={"elements": [{"type": "relation", "id": 9}]})
 
-    monkeypatch.setattr(osm, "settings", osm.settings.model_copy(update={"overpass_url": "https://overpass.test"}))
+    monkeypatch.setattr(
+        osm, "settings", osm.settings.model_copy(update={"overpass_url": "https://overpass.test"})
+    )
     monkeypatch.setattr(osm.time, "sleep", lambda seconds: sleeps.append(seconds))
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         first = osm.fetch_department_trails("69", client=client)
