@@ -3,7 +3,7 @@ from dataclasses import replace
 from typing import Any, Literal, cast
 
 from geoalchemy2 import WKTElement
-from sqlalchemy import ARRAY, Text, bindparam, delete, select, text
+from sqlalchemy import ARRAY, Text, bindparam, delete, func, select, text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from app.models import City, Place, PlaceSource, PostalCode
 
 DATA_ES_SOURCE_URL = DATA_ES_PORTAL_URL
 OSM_LICENCE = "ODbL 1.0"
+ROUTE_SIMPLIFY_TOLERANCE = 0.00002
 OSM_FILLABLE_FIELDS: tuple[str, ...] = (
     "website",
     "phone",
@@ -30,6 +31,10 @@ OSM_FILLABLE_FIELDS: tuple[str, ...] = (
 
 def _point(lat: float, lon: float) -> WKTElement:
     return WKTElement(f"POINT({lon} {lat})", srid=4326)
+
+
+def _route_geometry(value: str) -> Any:
+    return func.ST_SimplifyPreserveTopology(WKTElement(value, srid=4326), ROUTE_SIMPLIFY_TOLERANCE)
 
 
 def osm_source_url(source_id: str) -> str:
@@ -55,6 +60,9 @@ def _place_from_item(item: NormalizedPlace) -> Place:
         region_code=item.region_code,
         region_name=item.region_name,
         location=_point(item.lat, item.lon),
+        route_geometry=(
+            _route_geometry(item.route_geometry) if item.route_geometry is not None else None
+        ),
         access_free=item.access_free,
         access_public=item.access_public,
         wheelchair=item.wheelchair,
@@ -261,6 +269,9 @@ def _overwrite_standalone_place(place: Place, item: NormalizedPlace) -> None:
     place.region_code = item.region_code
     place.region_name = item.region_name
     place.location = _point(item.lat, item.lon)
+    place.route_geometry = (
+        _route_geometry(item.route_geometry) if item.route_geometry is not None else None
+    )
     place.access_free = item.access_free
     place.access_public = item.access_public
     place.wheelchair = item.wheelchair
