@@ -98,29 +98,6 @@ def osm_trail_relation(relation_id: int, name: str) -> dict[str, Any]:
     }
 
 
-def osm_mtb_way(
-    way_id: int,
-    name: str | None = None,
-    *,
-    lat: float = 45.75,
-    lon: float = 4.83,
-    **tags: str,
-) -> dict[str, Any]:
-    all_tags = {"highway": "path", "mtb:scale": "1", **tags}
-    if name is not None:
-        all_tags["name"] = name
-    return {
-        "type": "way",
-        "id": way_id,
-        "tags": all_tags,
-        "geometry": [
-            {"lat": lat, "lon": lon},
-            {"lat": lat + 0.001, "lon": lon + 0.001},
-            {"lat": lat + 0.002, "lon": lon + 0.002},
-        ],
-    }
-
-
 def overpass_payload(elements: list[dict[str, Any]]) -> dict[str, Any]:
     return {"elements": elements}
 
@@ -233,7 +210,7 @@ def test_osm_merges_fills_empty_fields_and_never_overwrites_data_es(
     assert skate.city_code == "69123"
     assert skate.department_code == "69"
     assert skate.department_name == "Rhône"
-    assert get_checkpoint(db_session, "osm", "dep:v3:69") is not None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
     run = db_session.get(ImportRun, result.run_id)
     assert run is not None
     assert run.status == "success"
@@ -433,8 +410,8 @@ def test_osm_failed_department_marks_partial_and_resume_requests_only_failed(
     assert result.status == "partial"
     assert result.failed_departments == ["75"]
     db_session.expire_all()
-    assert get_checkpoint(db_session, "osm", "dep:v3:69") is not None
-    assert get_checkpoint(db_session, "osm", "dep:v3:75") is None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
+    assert get_checkpoint(db_session, "osm", "dep:v2:75") is None
 
     calls: list[str] = []
     resumed = run_osm(
@@ -530,39 +507,7 @@ def test_osm_imports_vtt_trail_and_bmx_pump_track(
     pump = place_by_source(db_session, "osm", "node/1010")
     assert pump.primary_sport == "bmx"
     assert pump.sports == ["bmx"]
-    assert get_checkpoint(db_session, "osm", "dep:v3:69") is not None
-
-
-def test_osm_imports_standalone_mtb_ways_without_merging_them(
-    session_factory: sessionmaker[Session], tmp_path: Path, db_session: Session
-) -> None:
-    seed_data_es(session_factory, tmp_path)
-    trail_payload = overpass_payload(
-        [
-            osm_mtb_way(9300, "Sentier du Parc", lat=45.75, lon=4.83),
-            osm_mtb_way(9301, "Sentier du Parc", lat=45.75001, lon=4.83001),
-            osm_mtb_way(9302, "Sentier privé", access="private"),
-        ]
-    )
-    client = fake_overpass_client(
-        {"69": overpass_payload([])}, trail_payloads={"69": trail_payload}
-    )
-    result = run_osm(session_factory, tmp_path / "cache", departements=["69"], client=client)
-    assert result.status == "success"
-    assert (result.stats.created, result.stats.merged) == (2, 0)
-    db_session.expire_all()
-    first = place_by_source(db_session, "osm", "way/9300")
-    second = place_by_source(db_session, "osm", "way/9301")
-    assert first.id != second.id
-    assert first.primary_sport == "vtt"
-    assert first.type_famille == "Sentier VTT"
-    assert first.route_geometry is not None
-    assert second.name == "Sentier du Parc"
-    assert second.route_geometry is not None
-    assert (
-        db_session.scalar(select(PlaceSource.id).where(PlaceSource.source_id == "way/9302")) is None
-    )
-    assert get_checkpoint(db_session, "osm", "dep:v3:69") is not None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
 
 
 def test_osm_trails_request_failure_marks_department_failed_without_checkpoint(
@@ -588,7 +533,7 @@ def test_osm_trails_request_failure_marks_department_failed_without_checkpoint(
     assert result.status == "failed"
     assert result.failed_departments == ["69"]
     db_session.expire_all()
-    assert get_checkpoint(db_session, "osm", "dep:v3:69") is None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is None
     assert (
         db_session.scalars(select(PlaceSource).where(PlaceSource.source_id == "node/1011")).first()
         is None

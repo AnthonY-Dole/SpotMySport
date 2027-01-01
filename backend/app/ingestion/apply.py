@@ -337,7 +337,7 @@ def apply_osm_place(
         place = existing.place
         existing.source_updated_at = item.source_updated_at
         has_data_es = any(source.source == "data_es" for source in place.sources)
-        if has_data_es and item.route_geometry is None:
+        if has_data_es:
             _refresh_merged_osm_fields(place, existing, item)
         else:
             resolved = resolve_osm_city(session, item)
@@ -347,23 +347,6 @@ def apply_osm_place(
         return "updated"
 
     resolved = resolve_osm_city(session, item)
-    if item.route_geometry is not None:
-        place = _place_from_item(resolved)
-        session.add(place)
-        session.flush()
-        session.add(
-            PlaceSource(
-                place_id=place.id,
-                source="osm",
-                source_id=resolved.source_id,
-                source_updated_at=resolved.source_updated_at,
-                licence=OSM_LICENCE,
-                source_url=osm_source_url(resolved.source_id),
-                contributed_fields=[],
-            )
-        )
-        session.flush()
-        return "created"
     data_es_candidates = query_match_candidates(
         session, resolved.lat, resolved.lon, radius_m=40.0, source="data_es"
     )

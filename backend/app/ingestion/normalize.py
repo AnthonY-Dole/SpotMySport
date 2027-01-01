@@ -419,43 +419,6 @@ def _normalize_mtb_trail(
     )
 
 
-def _normalize_mtb_way(
-    element: Mapping[str, Any],
-    tags: Mapping[str, Any],
-    name: str | None,
-    element_id: object,
-    department_code: str | None,
-) -> NormalizedPlace | None:
-    def tag(key: str) -> str | None:
-        return _tag_value(tags.get(key))
-
-    def lower_tag(key: str) -> str | None:
-        value = tag(key)
-        return value.lower() if value is not None else None
-
-    if lower_tag("highway") not in {"path", "track"}:
-        return None
-    if lower_tag("bicycle") in {"no", "private"}:
-        return None
-    has_mtb = lower_tag("mtb") in {"yes", "designated"} or tag("mtb:scale") is not None
-    if not has_mtb:
-        return None
-    line = _geometry_line(element.get("geometry"))
-    if not line:
-        return None
-    if name is None:
-        ref = tag("ref")
-        name = f"Sentier VTT {ref}" if ref is not None else "Sentier VTT"
-    return _mtb_trail_place(
-        tags,
-        name,
-        f"way/{element_id}",
-        [line],
-        "Sentier VTT",
-        department_code,
-    )
-
-
 def normalize_osm_element(
     element: Mapping[str, Any], department_code: str | None = None
 ) -> NormalizedPlace | None:
@@ -479,11 +442,6 @@ def normalize_osm_element(
 
     if element_type == "relation" and lower_tag("route") == "mtb":
         return _normalize_mtb_trail(element, tags, name, element_type, element_id, department_code)
-
-    if element_type == "way":
-        way_trail = _normalize_mtb_way(element, tags, name, element_id, department_code)
-        if way_trail is not None:
-            return way_trail
 
     if name is None:
         return None
