@@ -1,3 +1,4 @@
+import json
 import math
 from dataclasses import replace
 from typing import Any
@@ -84,6 +85,11 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                 }
             )
     else:
+        tolerance = max(0.00002, (max_lon - min_lon) / (256 * 2**map_filters.zoom))
+        # Simplify turns a single-part MultiLineString into LineString; restore MultiLineString.
+        trail_expression = func.ST_AsGeoJSON(
+            func.ST_Multi(func.ST_SimplifyPreserveTopology(Place.route_geometry, tolerance))
+        ).label("trail")
         place_rows = session.execute(
             select(
                 Place.id,
@@ -95,12 +101,23 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                 Place.city_name,
                 _lon_expr().label("lon"),
                 _lat_expr().label("lat"),
+                trail_expression,
             )
             .where(*conditions)
             .order_by(Place.id.asc())
             .limit(settings.map_max_features)
         ).all()
         for row in place_rows:
+            properties = {
+                "kind": "place",
+                "id": row.id,
+                "name": row.name,
+                "primary_sport": row.primary_sport,
+                "type_famille": row.type_famille,
+                "access_free": row.access_free,
+                "nature": row.nature,
+                "city_name": row.city_name,
+            }
             features.append(
                 {
                     "type": "Feature",
@@ -108,17 +125,16 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                         "type": "Point",
                         "coordinates": [float(row.lon), float(row.lat)],
                     },
-                    "properties": {
-                        "kind": "place",
-                        "id": row.id,
-                        "name": row.name,
-                        "primary_sport": row.primary_sport,
-                        "type_famille": row.type_famille,
-                        "access_free": row.access_free,
-                        "nature": row.nature,
-                        "city_name": row.city_name,
-                    },
+                    "properties": properties,
                 }
             )
+            if row.trail is not None:
+                features.append(
+                    {
+                        "type": "Feature",
+                        "geometry": json.loads(row.trail),
+                        "properties": {**properties, "kind": "trail"},
+                    }
+                )
 
     return {"type": "FeatureCollection", "features": features}

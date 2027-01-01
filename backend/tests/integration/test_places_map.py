@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from geoalchemy2 import WKTElement
 from sqlalchemy import text
 
 from tests.integration.factories import insert_place
@@ -270,6 +271,78 @@ def test_invalid_map_queries_return_422(client: TestClient, params: dict[str, An
     response = client.get("/api/v1/places/map", params=params)
     assert response.status_code == 422
     assert "detail" in response.json()
+
+
+def test_map_returns_trail_only_at_high_zoom_with_vtt_and_bmx_filters(
+    client: TestClient, db_session: Any
+) -> None:
+    trail_id = insert_place(
+        db_session,
+        name="Circuit VTT",
+        lat=45.77,
+        lon=4.84,
+        primary_sport="vtt",
+        sports=["vtt"],
+        type_famille="Sentier VTT",
+        nature="exterieur",
+        city_name=None,
+        city_code=None,
+        access_free=None,
+        route_geometry=WKTElement(
+            "MULTILINESTRING((4.83 45.76,4.835 45.765,4.84 45.77))", srid=4326
+        ),
+    )
+    bmx_id = insert_place(
+        db_session,
+        name="Pump track",
+        lat=45.78,
+        lon=4.85,
+        primary_sport="bmx",
+        sports=["bmx"],
+        type_famille="Skatepark",
+        nature="exterieur",
+    )
+    db_session.commit()
+
+    high = client.get("/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12})
+    assert high.status_code == 200
+    features = high.json()["features"]
+    point = next(
+        f
+        for f in features
+        if f["properties"]["id"] == trail_id and f["properties"]["kind"] == "place"
+    )
+    trail = next(
+        f
+        for f in features
+        if f["properties"]["id"] == trail_id and f["properties"]["kind"] == "trail"
+    )
+    assert trail["geometry"]["type"] == "MultiLineString"
+    assert trail["geometry"]["coordinates"]
+    assert trail["properties"] == {
+        "kind": "trail",
+        "id": trail_id,
+        "name": "Circuit VTT",
+        "primary_sport": "vtt",
+        "type_famille": "Sentier VTT",
+        "access_free": None,
+        "nature": "exterieur",
+        "city_name": None,
+    }
+    assert point["properties"]["kind"] == "place"
+
+    low = client.get("/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 8})
+    assert all(f["properties"]["kind"] == "cluster" for f in low.json()["features"])
+
+    vtt_only = client.get(
+        "/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12, "sport": "vtt"}
+    ).json()["features"]
+    assert {f["properties"]["id"] for f in vtt_only} == {trail_id}
+    assert {f["properties"]["kind"] for f in vtt_only} == {"place", "trail"}
+    bmx_only = client.get(
+        "/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12, "sport": "bmx"}
+    ).json()["features"]
+    assert [f["properties"]["id"] for f in bmx_only] == [bmx_id]
 
 
 def test_empty_database_returns_empty_feature_collection(
