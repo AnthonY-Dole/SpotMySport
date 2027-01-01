@@ -25,6 +25,7 @@ class Contribution(Base):
         ),
         Index("ix_contributions_place_id", "place_id"),
         Index("ix_contributions_status_created_at", "status", "created_at"),
+        Index("ix_contributions_submitter_created_at", "submitter_hash", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -40,6 +41,7 @@ class Contribution(Base):
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    submitter_hash: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

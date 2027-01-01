@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,7 +44,11 @@ def _create_contribution(client: TestClient, **payload: Any) -> int:
         "sport": "football",
     }
     body.update(payload)
-    response = client.post("/api/v1/contributions", json=body)
+    response = client.post(
+        "/api/v1/contributions",
+        headers={"X-Forwarded-For": f"198.51.100.{uuid4().int % 250 + 1}"},
+        json=body,
+    )
     assert response.status_code == 201
     return int(response.json()["id"])
 
