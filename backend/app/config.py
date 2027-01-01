@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     user_agent: str = "SpotMySport/0.1 (local MVP)"
     map_cluster_max_zoom: int = 11
     map_max_features: int = 1500
+    admin_github_login: str = "AnthonY-Dole"
+    github_oauth_client_id: str | None = None
+    github_oauth_client_secret: str | None = None
+    admin_session_secret: str | None = None
+    admin_public_url: str | None = None
 
     @field_validator("database_url", "direct_database_url", mode="before")
     @classmethod

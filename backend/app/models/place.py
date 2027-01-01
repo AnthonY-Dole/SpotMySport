@@ -159,7 +159,9 @@ Index(
 class PlaceSource(Base):
     __tablename__ = "place_sources"
     __table_args__ = (
-        CheckConstraint("source IN ('data_es', 'osm')", name="ck_place_sources_source"),
+        CheckConstraint(
+            "source IN ('data_es', 'osm', 'contribution')", name="ck_place_sources_source"
+        ),
         UniqueConstraint("source", "source_id", name="uq_place_sources_source_source_id"),
         Index("ix_place_sources_place_id", "place_id"),
     )

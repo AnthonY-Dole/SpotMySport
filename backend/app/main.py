@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import db
 from app.api.router import router
+from app.api.routes.admin import router as admin_router
 from app.config import cors_origin_list, get_settings
 
 
@@ -23,6 +24,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(router, prefix="/api/v1")
+    app.include_router(admin_router)
     return app
 
 

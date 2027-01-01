@@ -37,3 +37,16 @@ class ContributionOut(BaseModel):
     lon: float | None
     status: str
     created_at: datetime
+    reviewed_at: datetime | None = None
+
+
+class ContributionCounts(BaseModel):
+    pending: int = 0
+    accepted: int = 0
+    rejected: int = 0
+
+
+class ContributionAdminPage(BaseModel):
+    items: list[ContributionOut]
+    total: int
+    counts: ContributionCounts

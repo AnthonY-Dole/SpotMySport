@@ -50,6 +50,7 @@ def session_factory(engine: Engine) -> sessionmaker[Session]:
 
 
 @pytest.fixture()
-def client(engine: Engine) -> Iterator[TestClient]:
+def client(engine: Engine, db_session: Session) -> Iterator[TestClient]:
+    del db_session
     with TestClient(create_app(engine=engine)) as test_client:
         yield test_client
