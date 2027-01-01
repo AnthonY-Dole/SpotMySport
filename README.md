@@ -14,6 +14,16 @@ SpotMySport brings French sports facilities (Data ES + OpenStreetMap) together i
 
 </div>
 
+## Screenshots
+
+<div align="center">
+
+| Map | Filters | Spot detail |
+| --- | --- | --- |
+| <img src="docs/screenshots/map.png" width="260" alt="Map with sport clusters"> | <img src="docs/screenshots/filters.png" width="260" alt="Sport and distance filters"> | <img src="docs/screenshots/spot-detail.png" width="260" alt="Spot detail sheet"> |
+
+</div>
+
 ## What is it?
 
 - **Map-first mobile app** — MapLibre map, clusters, place sheet and detail pages.
@@ -155,7 +165,7 @@ Data notes: `access_free = false` means “not declared free”, not necessarily
 
 ## Known limitations
 
-- Sports facilities only — no hiking/trail routes yet.
+- Sports facilities and official OSM MTB trails (`route=mtb`) only — no hiking or other routes yet.
 - iOS release is an unsigned IPA (re-sign with an Apple account to install on a physical device).
 - Contributions are stored as `pending` and are not yet moderated in an admin UI.
 - OSM/Data ES coverage varies by territory; OpenFreeMap is a free service maintained by a single person.

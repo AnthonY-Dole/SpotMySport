@@ -104,13 +104,21 @@ export type MapPlaceFeature = {
   properties: MapPlaceProperties;
 };
 
+export type MapTrailProperties = Omit<MapPlaceProperties, 'kind'> & { kind: 'trail' };
+
+export type MapTrailFeature = {
+  type: 'Feature';
+  geometry: { type: 'MultiLineString'; coordinates: number[][][] };
+  properties: MapTrailProperties;
+};
+
 export type MapClusterFeature = {
   type: 'Feature';
   geometry: { type: 'Point'; coordinates: [number, number] };
   properties: MapClusterProperties;
 };
 
-export type MapFeature = MapPlaceFeature | MapClusterFeature;
+export type MapFeature = MapPlaceFeature | MapClusterFeature | MapTrailFeature;
 
 export type MapCollection = {
   type: 'FeatureCollection';

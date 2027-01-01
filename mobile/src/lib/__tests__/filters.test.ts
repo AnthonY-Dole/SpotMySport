@@ -24,7 +24,7 @@ describe('filtersToParams', () => {
         {
           q: 'stade',
           cityCode: '69123',
-          sport: 'football',
+          sports: ['football', 'basketball'],
           features: ['douche', 'eclairage'],
           accessFree: false,
           lat: 45.764,
@@ -36,7 +36,7 @@ describe('filtersToParams', () => {
     ).toEqual({
       q: 'stade',
       city_code: '69123',
-      sport: 'football',
+      sports: 'football,basketball',
       features: 'douche,eclairage',
       access_free: 'false',
       lat: '45.764',
@@ -70,17 +70,21 @@ describe('filtersToParams', () => {
     });
   });
 
+  it('drops radius when there is no location to apply it to', () => {
+    expect(filtersToParams({ radiusKm: 10 })).toEqual({});
+  });
+
   it('strips location filters for global text search without mutating the source', () => {
     const filters = {
       q: 'toulouse',
-      sport: 'tennis',
+      sports: ['tennis'],
       lat: 43.71,
       lon: 7.26,
       radiusKm: 10,
     };
     expect(filtersWithoutLocation(filters)).toEqual({
       q: 'toulouse',
-      sport: 'tennis',
+      sports: ['tennis'],
     });
     expect(filters.lat).toBe(43.71);
   });
@@ -110,8 +114,8 @@ describe('filtersToParams', () => {
   });
 
   it('clears the text query without dropping the other filters', () => {
-    const filters = { q: 'Stade Yvon Toulouse', sport: 'football', accessFree: true };
-    expect(filtersWithoutQuery(filters)).toEqual({ sport: 'football', accessFree: true });
+    const filters = { q: 'Stade Yvon Toulouse', sports: ['football'], accessFree: true };
+    expect(filtersWithoutQuery(filters)).toEqual({ sports: ['football'], accessFree: true });
     expect(filters.q).toBe('Stade Yvon Toulouse');
   });
 
@@ -119,7 +123,7 @@ describe('filtersToParams', () => {
     const current = {
       q: 'tennis',
       cityCode: '69123',
-      sport: 'football',
+      sports: ['football'],
       nature: 'exterieur' as const,
       features: ['douche'],
       lat: 45.7,
@@ -127,7 +131,7 @@ describe('filtersToParams', () => {
       radiusKm: 15,
     };
     const defaults = {
-      sport: 'tennis',
+      sports: ['tennis'],
       accessFree: false,
       nature: 'interieur' as const,
       features: [],
@@ -135,7 +139,7 @@ describe('filtersToParams', () => {
     expect(filtersWithDefaults(current, defaults)).toEqual({
       q: 'tennis',
       cityCode: '69123',
-      sport: 'tennis',
+      sports: ['tennis'],
       accessFree: false,
       nature: 'interieur',
       features: [],
@@ -150,7 +154,7 @@ describe('filtersToParams', () => {
       filtersToMapParams(
         {
           q: 'tennis',
-          sport: 'tennis',
+          sports: ['tennis'],
           accessFree: true,
           lat: 43.71,
           lon: 7.26,
@@ -160,7 +164,7 @@ describe('filtersToParams', () => {
       ),
     ).toEqual({
       q: 'tennis',
-      sport: 'tennis',
+      sports: 'tennis',
       access_free: 'true',
       bbox: '1,2,3,4',
       zoom: '12',
@@ -175,7 +179,7 @@ describe('activeFilterCount', () => {
       activeFilterCount({
         q: 'piscine',
         cityCode: '69123',
-        sport: 'natation',
+        sports: ['natation'],
         typeFamille: 'Piscine',
         accessFree: false,
         nature: 'interieur',
@@ -183,7 +187,7 @@ describe('activeFilterCount', () => {
         features: ['douche', 'vestiaires'],
         radiusKm: 10,
       }),
-    ).toBe(7);
+    ).toBe(6);
   });
 
   it('counts latitude/longitude pairs only once via radius', () => {
@@ -199,7 +203,7 @@ describe('filtersFromParams', () => {
       filtersFromParams({
         q: 'stade',
         city_code: '69123',
-        sport: 'football',
+        sports: 'football,basketball',
         type_famille: 'Terrain de grands jeux',
         access_free: 'false',
         nature: 'exterieur',
@@ -212,7 +216,7 @@ describe('filtersFromParams', () => {
     ).toEqual({
       q: 'stade',
       cityCode: '69123',
-      sport: 'football',
+      sports: ['football', 'basketball'],
       typeFamille: 'Terrain de grands jeux',
       accessFree: false,
       nature: 'exterieur',
@@ -236,7 +240,7 @@ describe('filtersFromParams', () => {
     ).toEqual({
       q: undefined,
       cityCode: undefined,
-      sport: undefined,
+      sports: [],
       typeFamille: undefined,
       accessFree: undefined,
       nature: undefined,
@@ -248,10 +252,18 @@ describe('filtersFromParams', () => {
     });
   });
 
+  it('accepts legacy single sport and dedupes multi sports', () => {
+    expect(filtersFromParams({ sport: 'football' }).sports).toEqual(['football']);
+    expect(filtersFromParams({ sports: 'football, vtt, football' }).sports).toEqual([
+      'football',
+      'vtt',
+    ]);
+  });
+
   it('round-trips through filtersToParams', () => {
     const filters = {
       q: 'piscine',
-      sport: 'natation',
+      sports: ['natation', 'sports_nautiques'],
       accessFree: true,
       features: ['douche'],
       lat: 45.7,
@@ -276,6 +288,7 @@ describe('default filters', () => {
       features: [],
     });
     expect(DEFAULT_FILTER_VALUES).toEqual({
+      sports: [],
       accessFree: true,
       nature: 'exterieur',
       features: [],
@@ -285,19 +298,19 @@ describe('default filters', () => {
   it('persists explicit Tous values as null and round-trips them', () => {
     const values = defaultValuesFromFilters({
       ...EMPTY_FILTERS,
-      sport: 'football',
+      sports: ['football', 'vtt'],
       accessFree: undefined,
       nature: undefined,
       features: ['douche'],
     });
     expect(values).toMatchObject({
-      sport: 'football',
+      sports: ['football', 'vtt'],
       accessFree: null,
       nature: null,
       features: ['douche'],
     });
     expect(defaultValuesToFilters(values)).toMatchObject({
-      sport: 'football',
+      sports: ['football', 'vtt'],
       accessFree: undefined,
       nature: undefined,
       features: ['douche'],
@@ -307,8 +320,14 @@ describe('default filters', () => {
   it('falls back to defaults for malformed stored values', () => {
     expect(parseDefaultValues(null)).toEqual(DEFAULT_FILTER_VALUES);
     expect(
-      parseDefaultValues({ accessFree: 'oui', nature: 'mixte', features: 'douche', sport: 42 }),
+      parseDefaultValues({
+        accessFree: 'oui',
+        nature: 'mixte',
+        features: 'douche',
+        sports: 42,
+      }),
     ).toEqual(DEFAULT_FILTER_VALUES);
+    expect(parseDefaultValues({ sport: 'football' }).sports).toEqual(['football']);
   });
 
   it('merges saved defaults on direct routes but keeps map filters exact', () => {
@@ -318,16 +337,19 @@ describe('default filters', () => {
       nature: 'exterieur',
     });
     expect(
-      filtersFromRoute({ sport: 'football', access_free: 'all', nature: 'interieur' }, DEFAULT_FILTERS),
+      filtersFromRoute(
+        { sports: 'football,basketball', access_free: 'all', nature: 'interieur' },
+        DEFAULT_FILTERS,
+      ),
     ).toMatchObject({
-      sport: 'football',
+      sports: ['football', 'basketball'],
       accessFree: undefined,
       nature: 'interieur',
     });
     expect(
       filtersFromRoute({ sport: 'football', from_map: '1' }, DEFAULT_FILTERS),
     ).toMatchObject({
-      sport: 'football',
+      sports: ['football'],
       accessFree: undefined,
       nature: undefined,
     });

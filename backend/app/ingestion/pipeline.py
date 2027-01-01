@@ -13,6 +13,7 @@ from app.domain.parsing import clean_text, parse_coordinates
 from app.ingestion.adapters.data_es import download_csv, iter_rows
 from app.ingestion.adapters.osm import (
     fetch_department,
+    fetch_department_trails,
     iter_elements,
     osm_cache_path,
 )
@@ -201,7 +202,7 @@ def _apply_department(
         try:
             for element in elements:
                 try:
-                    item = normalize_osm_element(element)
+                    item = normalize_osm_element(element, department_code=code)
                 except Exception:
                     local.errors += 1
                     logger.exception("osm element failed to normalize: %r", element.get("id"))
@@ -220,7 +221,7 @@ def _apply_department(
                     local.record_skip("ambiguous")
             applied = local.created + local.merged + local.updated
             set_checkpoint(
-                session, "osm", f"dep:{code}", {"elements": len(elements), "applied": applied}
+                session, "osm", f"dep:v2:{code}", {"elements": len(elements), "applied": applied}
             )
             session.commit()
         except Exception:
@@ -274,13 +275,14 @@ def run_osm(
     try:
         for code in dept_list:
             with session_factory() as session:
-                if not force and get_checkpoint(session, "osm", f"dep:{code}") is not None:
+                if not force and get_checkpoint(session, "osm", f"dep:v2:{code}") is not None:
                     continue
             attempted += 1
             cached = osm_cache_path(cache_dir, code).exists() and not force
             try:
                 payload = fetch_department(code, cache_dir, force=force, client=client)
-                elements = list(iter_elements(payload))
+                trails_payload = fetch_department_trails(code, client=client)
+                elements = list(iter_elements(payload)) + list(iter_elements(trails_payload))
                 local = _apply_department(session_factory, code, elements)
             except Exception:
                 failed_departments.append(code)

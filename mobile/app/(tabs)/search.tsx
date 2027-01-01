@@ -9,11 +9,9 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterSheet } from '@/components/FilterSheet';
 import { Skeleton } from '@/components/Skeleton';
-import { MapExplorer } from '@/features/map/MapExplorer';
 import { PlaceListItem } from '@/features/places/PlaceListItem';
 import { SearchControls } from '@/features/search/SearchControls';
-import type { SearchView } from '@/features/search/SearchControls';
-import { activeFilterCount, filtersFromRoute } from '@/lib/filters';
+import { filtersFromRoute } from '@/lib/filters';
 import {
   useDefaultFilters,
   useDefaultSyncedFilters,
@@ -27,13 +25,12 @@ function SearchScreen({ initial }: { initial: SearchFilters }) {
   const { colors, spacing } = theme;
   const insets = useSafeAreaInsets();
   const [filters, setFilters] = useDefaultSyncedFilters(initial);
-  const [view, setView] = useState<SearchView>('list');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const bottomInset = Math.max(insets.bottom, 22) + 80;
 
   const metaQuery = useMeta();
   const meta = metaQuery.data;
-  const listQuery = usePlaceSearch(filters, view === 'list' || filterSheetOpen);
+  const listQuery = usePlaceSearch(filters);
   const places = useMemo(
     () => (listQuery.data ? listQuery.data.pages.flatMap((page) => page.items) : []),
     [listQuery.data],
@@ -147,22 +144,9 @@ function SearchScreen({ initial }: { initial: SearchFilters }) {
       <SearchControls
         filters={filters}
         onChange={setFilters}
-        onToggleView={setView}
-        view={view}
         onOpenFilters={() => setFilterSheetOpen(true)}
-        activeFilterCount={activeFilterCount(filters)}
       />
-      {view === 'list' ? (
-        renderList()
-      ) : (
-        <MapExplorer
-          filters={filters}
-          onChange={setFilters}
-          showSearchBar={false}
-          showSportChips={false}
-          showFilterButton={false}
-        />
-      )}
+      {renderList()}
       <FilterSheet
         visible={filterSheetOpen}
         filters={filters}

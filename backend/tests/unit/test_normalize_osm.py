@@ -1,5 +1,8 @@
 from typing import Any
 
+import pytest
+
+from app.ingestion.apply import _pick_nearest_city
 from app.ingestion.normalize import normalize_osm_element
 
 
@@ -239,3 +242,214 @@ def test_normalize_rejects_unsupported_and_non_physical_elements() -> None:
         },
     ]
     assert all(normalize_osm_element(element) is None for element in elements)
+
+
+def test_normalize_mtb_trail_relation_with_geometry_and_bmx_priority() -> None:
+    element: dict[str, Any] = {
+        "type": "relation",
+        "id": 9001,
+        "tags": {
+            "type": "route",
+            "route": "mtb",
+            "name": "Circuit de la Croix",
+            "sport": "bmx",
+            "fee": "yes",
+            "access": "yes",
+            "website": "https://trail.example",
+            "description": "Boucle",
+            "opening_hours": "24/7",
+        },
+        "members": [
+            {
+                "type": "way",
+                "ref": 1,
+                "geometry": [
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.2, "lon": 6.2},
+                ],
+            },
+            {
+                "type": "way",
+                "ref": 2,
+                "geometry": [
+                    {"lat": 45.3, "lon": 6.3},
+                    {"lat": 45.4, "lon": 6.4},
+                ],
+            },
+        ],
+    }
+    item = normalize_osm_element(element, department_code="73")
+    assert item is not None
+    assert item.source_id == "relation/9001"
+    assert item.primary_sport == "vtt"
+    assert item.sports == ("vtt",)
+    assert item.type_famille == "Sentier VTT"
+    assert item.type_name == "Circuit VTT"
+    assert item.nature == "exterieur"
+    assert item.raw_activities == ("mtb",)
+    assert item.route_geometry == "MULTILINESTRING((6.1 45.1,6.2 45.2),(6.3 45.3,6.4 45.4))"
+    assert item.lat == pytest.approx(45.25)
+    assert item.lon == pytest.approx(6.25)
+    assert item.department_code == "73"
+    assert item.city_name is None and item.city_code is None
+    assert item.access_free is False
+    assert item.access_public is True
+    assert item.website == "https://trail.example"
+    assert item.description == "Boucle"
+    assert item.opening_hours == "24/7"
+
+
+def test_normalize_mtb_trail_unknown_fee_and_invalid_cases() -> None:
+    valid = {
+        "type": "relation",
+        "id": 9002,
+        "tags": {"type": "route", "route": "mtb", "name": "Boucle"},
+        "members": [
+            {
+                "type": "way",
+                "geometry": [
+                    {"lat": 45.1, "lon": 6.1},
+                    {"lat": 45.2, "lon": 6.2},
+                ],
+            }
+        ],
+    }
+    item = normalize_osm_element(valid, department_code="73")
+    assert item is not None
+    assert item.access_free is True
+    assert item.route_geometry == "MULTILINESTRING((6.1 45.1,6.2 45.2))"
+
+    for invalid in (
+        {**valid, "tags": {"type": "route", "route": "mtb"}},
+        {**valid, "tags": {**valid["tags"], "access": "private"}},
+        {**valid, "members": []},
+        {
+            **valid,
+            "members": [
+                {
+                    "type": "way",
+                    "geometry": [
+                        {"lat": 45.1, "lon": 6.1},
+                        {"lat": 45.1, "lon": 6.1},
+                    ],
+                }
+            ],
+        },
+    ):
+        assert normalize_osm_element(invalid, department_code="73") is None
+
+
+def test_normalize_osm_bmx_pump_track_and_mixed_sports() -> None:
+    bmx = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 10,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "track", "sport": "bmx", "name": "Pump track"},
+        }
+    )
+    assert bmx is not None
+    assert bmx.primary_sport == "bmx"
+    assert bmx.sports == ("bmx",)
+    mixed = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 11,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "skatepark", "sport": "skateboard;bmx", "name": "Skate & BMX"},
+        }
+    )
+    assert mixed is not None
+    assert mixed.primary_sport == "bmx"
+    assert mixed.sports == ("bmx", "skatepark")
+    pump_tag = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 12,
+            "lat": 45.0,
+            "lon": 4.0,
+            "tags": {"leisure": "track", "cycling": "pump_track", "name": "Pumptrack"},
+        }
+    )
+    assert pump_tag is not None
+    assert pump_tag.primary_sport == "bmx"
+    assert pump_tag.sports == ("bmx",)
+
+
+def test_normalize_unnamed_fitness_station_gets_public_fallback_name() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "way",
+            "id": 622387040,
+            "center": {"lat": 43.5480143, "lon": 7.0104953},
+            "tags": {"leisure": "fitness_station", "lit": "yes", "sport": "multi"},
+        }
+    )
+    assert item is not None
+    assert item.name == "Street workout"
+    assert item.primary_sport == "street_workout"
+    assert item.sports == ("street_workout", "multisports")
+    assert item.nature == "exterieur"
+    assert item.access_free is True
+
+
+def test_normalize_named_fitness_station_without_fee_is_inferred_public() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 7,
+            "lat": 43.55,
+            "lon": 7.01,
+            "tags": {"leisure": "fitness_station", "sport": "fitness", "name": "Parc"},
+        }
+    )
+    assert item is not None
+    assert item.access_free is True
+
+
+def test_normalize_indoor_leisure_without_fee_stays_unknown_access() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 8,
+            "lat": 43.55,
+            "lon": 7.01,
+            "tags": {"leisure": "pitch", "indoor": "yes", "sport": "basketball", "name": "Salle"},
+        }
+    )
+    assert item is not None
+    assert item.nature == "interieur"
+    assert item.access_free is None
+
+
+def test_normalize_unnamed_fitness_station_uses_addr_city_in_name() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 501,
+            "lat": 43.7009,
+            "lon": 7.2689,
+            "tags": {
+                "leisure": "fitness_station",
+                "sport": "fitness",
+                "addr:city": "Nice",
+            },
+        }
+    )
+    assert item is not None
+    assert item.name == "Street workout Nice"
+    assert item.city_name == "Nice"
+
+
+def test_pick_nearest_city_uses_latitude_scaled_distance() -> None:
+    cities = [
+        ("75056", "Paris", 48.8566, 2.3522, "75", "Paris", "11", "Île-de-France"),
+        ("69123", "Lyon", 45.7640, 4.8357, "69", "Rhône", "84", "Auvergne-Rhône-Alpes"),
+        ("06029", "Cannes", 43.5528, 7.0174, "06", "Alpes-Maritimes", "93", "PACA"),
+    ]
+    nearest = _pick_nearest_city(cities, 43.5480143, 7.0104953)
+    assert nearest is not None
+    assert nearest[1] == "Cannes"

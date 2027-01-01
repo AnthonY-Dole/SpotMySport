@@ -4,6 +4,7 @@ from app.domain.sports import (
     OSM_SPORT_MAP,
     SPORT_KEYS,
     SPORTS,
+    bmx_hint,
     canonical_sports,
     osm_sports,
     sport_label,
@@ -76,8 +77,29 @@ def test_osm_sports_handles_unknown_tokens_and_duplicates() -> None:
     assert (primary, keys, raw) == ("football", ["football"], ["soccer", "unknown", "soccer"])
 
 
+def test_bmx_and_vtt_taxonomy_keeps_vtt_activity_in_cyclisme() -> None:
+    assert sport_label("cyclisme") == "Vélo"
+    assert sport_label("bmx") == "BMX"
+    assert sport_label("vtt") == "VTT"
+    assert canonical_sports(["VTT"]) == ("cyclisme", ["cyclisme"])
+    assert canonical_sports(["Piste VTT enfants"]) == ("cyclisme", ["cyclisme"])
+
+
+def test_bmx_classification_wins_without_cyclisme_and_preserves_other_sports() -> None:
+    assert canonical_sports(["Bicross (BMX)", "Planche à roulettes (Skate)"]) == (
+        "bmx",
+        ["bmx", "skatepark"],
+    )
+    assert canonical_sports(["BMX", "VTT"]) == ("bmx", ["bmx"])
+    assert canonical_sports(["BMX"], "Piste d'athlétisme", None) == ("bmx", ["bmx"])
+    assert canonical_sports([], "Piste d'athlétisme", "Piste de bicross") == ("bmx", ["bmx"])
+    assert bmx_hint("Pump track") is True
+    assert bmx_hint("Piste de bicross") is True
+    assert bmx_hint("VTT") is False
+
+
 def test_sports_taxonomy_is_complete_and_labels_fall_back_to_autre() -> None:
-    assert len(SPORTS) == 24
+    assert len(SPORTS) == 26
     assert [s.key for s in SPORTS][:3] == ["football", "basketball", "tennis"]
     assert SPORTS[-1].key == "autre"
     assert frozenset(s.key for s in SPORTS) == SPORT_KEYS
@@ -96,6 +118,8 @@ def test_sports_taxonomy_is_complete_and_labels_fall_back_to_autre() -> None:
         ("fitness", "fitness"),
         ("multi", "multisports"),
         ("cycling", "cyclisme"),
+        ("bmx", "bmx"),
+        ("mtb", "cyclisme"),
         ("boxing", "sports_combat"),
         ("sailing", "sports_nautiques"),
         ("shooting", "tir"),

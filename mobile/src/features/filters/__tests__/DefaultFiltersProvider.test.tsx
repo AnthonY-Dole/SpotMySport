@@ -11,7 +11,7 @@ function Harness() {
   const { saveDefaults } = useDefaultFilters();
   const [filters] = useDefaultSyncedFilters({
     q: 'tennis',
-    sport: 'football',
+    sports: ['football'],
     accessFree: true,
     nature: 'exterieur',
     features: ['douche'],
@@ -27,7 +27,7 @@ function Harness() {
         testID="save"
         onPress={() =>
           saveDefaults({
-            sport: 'tennis',
+            sports: ['tennis'],
             accessFree: false,
             nature: 'interieur',
             features: [],
@@ -50,7 +50,7 @@ test('applies newly saved defaults to the mounted screen while keeping query and
 
   expect(JSON.parse(view.getByTestId('filters').props.children)).toEqual({
     q: 'tennis',
-    sport: 'tennis',
+    sports: ['tennis'],
     accessFree: false,
     nature: 'interieur',
     features: [],

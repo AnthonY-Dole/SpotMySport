@@ -1,9 +1,10 @@
+import math
 from collections.abc import Collection
 from dataclasses import replace
 from typing import Any, Literal, cast
 
 from geoalchemy2 import WKTElement
-from sqlalchemy import ARRAY, Text, bindparam, delete, select, text
+from sqlalchemy import ARRAY, Text, bindparam, delete, func, select, text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from app.models import City, Place, PlaceSource, PostalCode
 
 DATA_ES_SOURCE_URL = DATA_ES_PORTAL_URL
 OSM_LICENCE = "ODbL 1.0"
+ROUTE_SIMPLIFY_TOLERANCE = 0.00002
 OSM_FILLABLE_FIELDS: tuple[str, ...] = (
     "website",
     "phone",
@@ -30,6 +32,10 @@ OSM_FILLABLE_FIELDS: tuple[str, ...] = (
 
 def _point(lat: float, lon: float) -> WKTElement:
     return WKTElement(f"POINT({lon} {lat})", srid=4326)
+
+
+def _route_geometry(value: str) -> Any:
+    return func.ST_SimplifyPreserveTopology(WKTElement(value, srid=4326), ROUTE_SIMPLIFY_TOLERANCE)
 
 
 def osm_source_url(source_id: str) -> str:
@@ -55,6 +61,9 @@ def _place_from_item(item: NormalizedPlace) -> Place:
         region_code=item.region_code,
         region_name=item.region_name,
         location=_point(item.lat, item.lon),
+        route_geometry=(
+            _route_geometry(item.route_geometry) if item.route_geometry is not None else None
+        ),
         access_free=item.access_free,
         access_public=item.access_public,
         wheelchair=item.wheelchair,
@@ -159,6 +168,51 @@ def apply_data_es_place(session: Session, item: NormalizedPlace) -> Literal["cre
     return "updated"
 
 
+_STREET_WORKOUT_FALLBACK = "Street workout"
+
+
+def _pick_nearest_city(
+    cities: list[tuple[str, str, float, float, str | None, str | None, str | None, str | None]],
+    lat: float,
+    lon: float,
+) -> tuple[str, str, float, float, str | None, str | None, str | None, str | None] | None:
+    if not cities:
+        return None
+    cos_lat = math.cos(math.radians(lat))
+    best = None
+    best_distance = float("inf")
+    for city in cities:
+        d_lat = city[2] - lat
+        d_lon = (city[3] - lon) * cos_lat
+        distance = d_lat * d_lat + d_lon * d_lon
+        if distance < best_distance:
+            best = city
+            best_distance = distance
+    return best
+
+
+def _nearest_city(
+    session: Session, lat: float, lon: float
+) -> tuple[str, str, float, float, str | None, str | None, str | None, str | None] | None:
+    cities = session.info.get("osm_city_rows")
+    if cities is None:
+        rows = session.execute(
+            select(
+                City.insee_code,
+                City.name,
+                City.lat,
+                City.lon,
+                City.department_code,
+                City.department_name,
+                City.region_code,
+                City.region_name,
+            ).where(City.lat.is_not(None), City.lon.is_not(None))
+        ).all()
+        cities = [tuple(row) for row in rows]
+        session.info["osm_city_rows"] = cities
+    return _pick_nearest_city(cities, lat, lon)
+
+
 def resolve_osm_city(session: Session, item: NormalizedPlace) -> NormalizedPlace:
     updates: dict[str, Any] = {}
     if item.city_code is None and item.postal_code is not None:
@@ -185,6 +239,26 @@ def resolve_osm_city(session: Session, item: NormalizedPlace) -> NormalizedPlace
         department = department_from_postcode(item.postal_code)
         if department is not None:
             updates["department_code"] = department
+    if item.name == _STREET_WORKOUT_FALLBACK:
+        city_name = updates.get("city_name", item.city_name)
+        if city_name is None:
+            nearest = _nearest_city(session, item.lat, item.lon)
+            if nearest is not None:
+                insee_code, name, _, _, dep_code, dep_name, reg_code, reg_name = nearest
+                if item.city_code is None:
+                    updates["city_code"] = insee_code
+                updates["city_name"] = name
+                if item.department_code is None and dep_code is not None:
+                    updates["department_code"] = dep_code
+                if item.department_name is None and dep_name is not None:
+                    updates["department_name"] = dep_name
+                if item.region_code is None and reg_code is not None:
+                    updates["region_code"] = reg_code
+                if item.region_name is None and reg_name is not None:
+                    updates["region_name"] = reg_name
+                city_name = name
+        if city_name is not None:
+            updates["name"] = f"{_STREET_WORKOUT_FALLBACK} {city_name}"
     if not updates:
         return item
     return replace(item, **updates)
@@ -261,6 +335,9 @@ def _overwrite_standalone_place(place: Place, item: NormalizedPlace) -> None:
     place.region_code = item.region_code
     place.region_name = item.region_name
     place.location = _point(item.lat, item.lon)
+    place.route_geometry = (
+        _route_geometry(item.route_geometry) if item.route_geometry is not None else None
+    )
     place.access_free = item.access_free
     place.access_public = item.access_public
     place.wheelchair = item.wheelchair

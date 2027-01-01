@@ -16,7 +16,7 @@ from app.domain.parsing import (
     parse_nature,
     split_activities,
 )
-from app.domain.sports import canonical_sports, osm_sports, street_workout_hint
+from app.domain.sports import bmx_hint, canonical_sports, osm_sports, street_workout_hint
 
 LEISURE_TYPE_FAMILLE: dict[str, str] = {
     "pitch": "Terrain de sports",
@@ -104,6 +104,7 @@ class NormalizedPlace:
     installation_id: str | None = None
     equipment_count: int = 1
     equipment_breakdown: dict[str, int] = field(default_factory=dict)
+    route_geometry: str | None = None
 
 
 def _is_rejected_data_es(type_famille: str | None, type_name: str | None) -> bool:
@@ -243,7 +244,19 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
     mapping_activities = list(raw_activities)
     if street_workout_hint(row.get("equip_nom"), row.get("inst_nom"), row.get("equip_obs")):
         mapping_activities.insert(0, "Street workout")
+    if bmx_hint(
+        row.get("equip_nom"),
+        row.get("inst_nom"),
+        row.get("equip_obs"),
+        type_famille,
+        type_name,
+    ):
+        mapping_activities.insert(0, "BMX")
     primary_sport, sports = canonical_sports(mapping_activities, type_famille, type_name)
+    city_name = clean_text(row.get("new_name"))
+    if name.strip().casefold() == "street workout" and city_name:
+        name = f"Street workout {city_name}"
+
     return NormalizedPlace(
         source="data_es",
         source_id=source_id,
@@ -258,7 +271,7 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         nature=parse_nature(row.get("equip_nature")),
         address=clean_text(row.get("inst_adresse")),
         postal_code=normalize_postal_code(row.get("inst_cp")),
-        city_name=clean_text(row.get("new_name")),
+        city_name=city_name,
         city_code=clean_text(row.get("new_code")),
         department_code=clean_text(row.get("dep_code")),
         department_name=clean_text(row.get("dep_nom")),
@@ -289,7 +302,130 @@ def _tag_value(value: object) -> str | None:
     return clean_text(str(value))
 
 
-def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
+def _geometry_line(geometry: object) -> list[tuple[float, float]]:
+    line: list[tuple[float, float]] = []
+    for point in geometry if isinstance(geometry, list) else ():
+        if not isinstance(point, Mapping):
+            continue
+        pair = parse_coordinates(
+            None,
+            str(point.get("lon")) if point.get("lon") is not None else None,
+            str(point.get("lat")) if point.get("lat") is not None else None,
+        )
+        if pair is None or (line and line[-1] == pair):
+            continue
+        line.append(pair)
+    return line if len(line) >= 2 else []
+
+
+def _mtb_trail_place(
+    tags: Mapping[str, Any],
+    name: str,
+    source_id: str,
+    lines: list[list[tuple[float, float]]],
+    type_name: str,
+    department_code: str | None,
+) -> NormalizedPlace | None:
+    def tag(key: str) -> str | None:
+        return _tag_value(tags.get(key))
+
+    def lower_tag(key: str) -> str | None:
+        value = tag(key)
+        return value.lower() if value is not None else None
+
+    if lower_tag("access") in {"no", "private"}:
+        return None
+    points = [pair for line in lines for pair in line]
+    lat = sum(pair[0] for pair in points) / len(points)
+    lon = sum(pair[1] for pair in points) / len(points)
+    wkt = (
+        "MULTILINESTRING("
+        + ",".join("(" + ",".join(f"{pair[1]} {pair[0]}" for pair in line) + ")" for line in lines)
+        + ")"
+    )
+    fee = lower_tag("fee")
+    access_free = fee != "yes"
+    access = lower_tag("access")
+    if access in {"no", "private"}:
+        access_public: bool | None = False
+    elif access in {"yes", "permissive", "designated"}:
+        access_public = True
+    else:
+        access_public = None
+    wheelchair_tag = lower_tag("wheelchair")
+    wheelchair = True if wheelchair_tag == "yes" else False if wheelchair_tag == "no" else None
+    return NormalizedPlace(
+        source="osm",
+        source_id=source_id,
+        source_updated_at=None,
+        name=name,
+        site_name=None,
+        description=tag("description"),
+        primary_sport="vtt",
+        sports=("vtt",),
+        type_name=type_name,
+        type_famille="Sentier VTT",
+        nature="exterieur",
+        address=None,
+        postal_code=None,
+        city_name=None,
+        city_code=None,
+        department_code=department_code,
+        department_name=None,
+        region_code=None,
+        region_name=None,
+        lat=lat,
+        lon=lon,
+        access_free=access_free,
+        access_public=access_public,
+        wheelchair=wheelchair,
+        website=tag("website"),
+        phone=None,
+        opening_hours=tag("opening_hours"),
+        features={},
+        dimensions={},
+        raw_activities=("mtb",),
+        is_active=True,
+        source_ids=(source_id,),
+        equipment_count=1,
+        equipment_breakdown={type_name: 1},
+        route_geometry=wkt,
+    )
+
+
+def _normalize_mtb_trail(
+    element: Mapping[str, Any],
+    tags: Mapping[str, Any],
+    name: str | None,
+    element_type: str,
+    element_id: object,
+    department_code: str | None,
+) -> NormalizedPlace | None:
+    if name is None:
+        return None
+    lines: list[list[tuple[float, float]]] = []
+    raw_members = element.get("members")
+    for member in raw_members if isinstance(raw_members, list) else ():
+        if not isinstance(member, Mapping) or _tag_value(member.get("type")) != "way":
+            continue
+        line = _geometry_line(member.get("geometry"))
+        if line:
+            lines.append(line)
+    if not lines:
+        return None
+    return _mtb_trail_place(
+        tags,
+        name,
+        f"{element_type}/{element_id}",
+        lines,
+        "Circuit VTT",
+        department_code,
+    )
+
+
+def normalize_osm_element(
+    element: Mapping[str, Any], department_code: str | None = None
+) -> NormalizedPlace | None:
     element_type = _tag_value(element.get("type"))
     element_id = element.get("id")
     if element_type not in _OSM_TYPES or element_id is None:
@@ -307,8 +443,9 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
         return value.lower() if value is not None else None
 
     name = tag("name")
-    if name is None:
-        return None
+
+    if element_type == "relation" and lower_tag("route") == "mtb":
+        return _normalize_mtb_trail(element, tags, name, element_type, element_id, department_code)
 
     if element_type == "node":
         raw_lat, raw_lon = element.get("lat"), element.get("lon")
@@ -341,7 +478,17 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
     type_famille = LEISURE_TYPE_FAMILLE[leisure]
     tags_text = {key: _tag_value(value) or "" for key, value in tags.items()}
     primary_sport, sports, raw_activities = osm_sports(tags_text)
-    if primary_sport == "autre":
+    sport_tokens = {
+        token.strip().lower() for token in tags_text.get("sport", "").split(";") if token.strip()
+    }
+    if (
+        "bmx" in sport_tokens
+        or lower_tag("cycling") == "pump_track"
+        or lower_tag("track") == "pump_track"
+    ):
+        primary_sport = "bmx"
+        sports = ["bmx"] + [sport for sport in sports if sport not in {"bmx", "cyclisme", "autre"}]
+    elif primary_sport == "autre":
         fallback = _LEISURE_SPORT_FALLBACK.get(leisure)
         if fallback is None:
             return None
@@ -353,6 +500,12 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
         sports = ["street_workout"] + [
             sport for sport in sports if sport not in {"street_workout", "fitness"}
         ]
+
+    if name is None:
+        if leisure != "fitness_station":
+            return None
+        addr_city = tag("addr:city")
+        name = f"Street workout {addr_city}" if addr_city else "Street workout"
 
     indoor_tokens = {
         value for value in (lower_tag("indoor"), lower_tag("location")) if value is not None
@@ -370,7 +523,14 @@ def normalize_osm_element(element: Mapping[str, Any]) -> NormalizedPlace | None:
     address = " ".join(address_parts) if address_parts else None
 
     fee = lower_tag("fee")
-    access_free = True if fee == "no" else False if fee == "yes" else None
+    if fee == "no":
+        access_free = True
+    elif fee == "yes":
+        access_free = False
+    elif nature == "exterieur":
+        access_free = True
+    else:
+        access_free = None
     access = lower_tag("access")
     if access in {"no", "private"}:
         access_public: bool | None = False

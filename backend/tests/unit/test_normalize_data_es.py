@@ -78,3 +78,57 @@ def test_normalize_falls_back_to_installation_name() -> None:
 
 def test_normalize_returns_none_when_source_id_missing() -> None:
     assert normalize_data_es_row({"equip_nom": "Terrain", "equip_coordonnees": "45.0, 4.0"}) is None
+
+
+def test_bmx_data_es_keeps_other_sports_and_ignores_athletisme_fallback() -> None:
+    item = normalize_data_es_row(
+        {
+            "equip_numero": "B1",
+            "equip_nom": "Piste",
+            "equip_coordonnees": "45.0, 4.0",
+            "equip_type_famille": "Equipement de cyclisme",
+            "equip_type_name": "Piste d'athlétisme",
+            "aps_name": "BMX",
+        }
+    )
+    assert item is not None
+    assert item.primary_sport == "bmx"
+    assert item.sports == ("bmx",)
+    mixed = normalize_data_es_row(
+        {
+            "equip_numero": "B2",
+            "equip_nom": "Skatepark",
+            "equip_coordonnees": "45.0, 4.0",
+            "equip_type_famille": "Skatepark & vélo Freestyle",
+            "equip_type_name": "Skatepark",
+            "aps_name": "Bicross (BMX),Planche à roulettes (Skate)",
+        }
+    )
+    assert mixed is not None
+    assert mixed.primary_sport == "bmx"
+    assert mixed.sports == ("bmx", "skatepark")
+    by_name = normalize_data_es_row(
+        {
+            "equip_numero": "B3",
+            "equip_nom": "Pump track du parc",
+            "equip_coordonnees": "45.0, 4.0",
+            "equip_type_famille": "Skatepark & vélo Freestyle",
+            "equip_type_name": "Skatepark",
+            "aps_name": "VTT",
+        }
+    )
+    assert by_name is not None
+    assert by_name.primary_sport == "bmx"
+    assert by_name.sports == ("bmx",)
+    vtt_only = normalize_data_es_row(
+        {
+            "equip_numero": "B4",
+            "equip_nom": "Piste VTT",
+            "equip_coordonnees": "45.0, 4.0",
+            "equip_type_famille": "Equipement de cyclisme",
+            "equip_type_name": "Piste VTT",
+            "aps_name": "VTT",
+        }
+    )
+    assert vtt_only is not None
+    assert vtt_only.primary_sport == "cyclisme"

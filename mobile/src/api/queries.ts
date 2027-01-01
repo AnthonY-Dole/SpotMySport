@@ -32,6 +32,18 @@ export function usePlace(id: number) {
   });
 }
 
+export function usePlaceCount(filters: SearchFilters, enabled = true) {
+  return useQuery({
+    queryKey: ['places', 'count', filtersToParams(filters)],
+    queryFn: ({ signal }) =>
+      fetchJson<PlacePage>('/places', filtersToParams(filters, { page: 1, limit: 1 }), { signal }),
+    select: (data) => data.total,
+    enabled,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function usePlaceSearch(filters: SearchFilters, enabled = true) {
   return useInfiniteQuery({
     queryKey: ['places', filtersToParams(filters)],

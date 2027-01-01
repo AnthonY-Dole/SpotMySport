@@ -26,7 +26,9 @@ SPORTS: tuple[Sport, ...] = (
     Sport("fitness", "Fitness / musculation"),
     Sport("street_workout", "Street workout"),
     Sport("multisports", "Multisports"),
-    Sport("cyclisme", "Cyclisme / VTT"),
+    Sport("cyclisme", "Vélo"),
+    Sport("bmx", "BMX"),
+    Sport("vtt", "VTT"),
     Sport("sports_combat", "Sports de combat"),
     Sport("sports_nautiques", "Sports nautiques"),
     Sport("tir", "Tir"),
@@ -56,8 +58,11 @@ STREET_WORKOUT_KEYWORDS: tuple[str, ...] = (
     "dips",
 )
 
+BMX_KEYWORDS: tuple[str, ...] = ("bmx", "bicross", "pump track", "pumptrack")
+
 # Order matters: "tennis de table" must be tested before "tennis".
 _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("bmx", BMX_KEYWORDS),
     ("tennis_de_table", ("tennis de table",)),
     ("football", ("football",)),
     ("basketball", ("basket",)),
@@ -67,6 +72,7 @@ _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("volleyball", ("volley",)),
     ("badminton", ("badminton",)),
     ("natation", ("natation", "bassin", "piscine", "nage")),
+    ("cyclisme", ("cyclisme", "vtt", "velo", "cyclable")),
     ("athletisme", ("athletisme", "piste")),
     ("escalade", ("escalade", "grimpe", "cascade de glace")),
     ("sports_glace", ("patinoire", "sports de glace", "glace")),
@@ -75,7 +81,6 @@ _ACTIVITY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("street_workout", STREET_WORKOUT_KEYWORDS),
     ("fitness", ("fitness", "musculation")),
     ("multisports", ("multisport",)),
-    ("cyclisme", ("cyclisme", "vtt", "velo", "bmx", "cyclable")),
     (
         "sports_combat",
         ("judo", "karate", "boxe", "lutte", "arts martiaux", "sport de combat", "aikido"),
@@ -117,7 +122,7 @@ OSM_SPORT_MAP: dict[str, str] = {
     "multisport": "multisports",
     "multisports": "multisports",
     "cycling": "cyclisme",
-    "bmx": "cyclisme",
+    "bmx": "bmx",
     "mtb": "cyclisme",
     "cyclisme": "cyclisme",
     "martial_arts": "sports_combat",
@@ -158,7 +163,7 @@ def _map_label(label: str) -> str | None:
         return None
     if key == "autre":
         return None
-    if key in SPORT_KEYS:
+    if key in SPORT_KEYS and key != "vtt":
         return key
     for sport_key, keywords in _ACTIVITY_RULES:
         if any(keyword in key for keyword in keywords):
@@ -170,6 +175,14 @@ def street_workout_hint(*values: str | None) -> bool:
     for value in values:
         key = normalise_key(value or "")
         if key and any(keyword in key for keyword in STREET_WORKOUT_KEYWORDS):
+            return True
+    return False
+
+
+def bmx_hint(*values: str | None) -> bool:
+    for value in values:
+        key = normalise_key(value or "")
+        if key and any(keyword in key for keyword in BMX_KEYWORDS):
             return True
     return False
 
@@ -190,7 +203,11 @@ def canonical_sports(
             mapped = _map_label(fallback)
             if mapped is not None and mapped not in type_keys:
                 type_keys.append(mapped)
-    if "street_workout" in keys or "street_workout" in type_keys:
+    if "bmx" in keys:
+        keys = ["bmx"] + [key for key in keys if key not in {"bmx", "cyclisme"}]
+    elif "bmx" in type_keys:
+        keys = ["bmx"]
+    elif "street_workout" in keys or "street_workout" in type_keys:
         keys = ["street_workout"] + [key for key in (*keys, *type_keys) if key != "street_workout"]
     elif not keys:
         keys = type_keys[:1]

@@ -16,8 +16,9 @@ class Settings(BaseSettings):
     ingest_cache_dir: Path = Path("var/cache")
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     user_agent: str = "SpotMySport/0.1 (local MVP)"
-    map_cluster_max_zoom: int = 11
-    map_max_features: int = 1500
+    map_cluster_max_zoom: int = 13
+    map_max_features: int = 150
+    map_trail_min_zoom: int = 11
     admin_github_login: str = "AnthonY-Dole"
     github_oauth_client_id: str | None = None
     github_oauth_client_secret: str | None = None

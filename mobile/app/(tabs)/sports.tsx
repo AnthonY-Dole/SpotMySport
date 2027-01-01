@@ -74,7 +74,7 @@ export default function SportsScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Rechercher ${sport.label}`}
               onPress={() =>
-                router.push({ pathname: '/search', params: { sport: sport.key } })
+                router.push({ pathname: '/search', params: { sports: sport.key } })
               }
               style={({ pressed }) => [
                 styles.row,

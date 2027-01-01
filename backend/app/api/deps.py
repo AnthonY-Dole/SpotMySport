@@ -23,7 +23,7 @@ def get_session(request: Request) -> Iterator[Session]:
 class PlaceFilters:
     q: str | None = None
     city_code: str | None = None
-    sport: str | None = None
+    sports: tuple[str, ...] = ()
     type_famille: str | None = None
     access_free: bool | None = None
     nature: Literal["interieur", "exterieur"] | None = None
@@ -52,6 +52,18 @@ def parse_bbox(value: str) -> BBox:
     return (min_lon, min_lat, max_lon, max_lat)
 
 
+def parse_sports(sports: str | None, sport: str | None) -> tuple[str, ...]:
+    keys: list[str] = []
+    for raw in (sports, sport):
+        if not raw:
+            continue
+        for key in raw.split(","):
+            cleaned = key.strip()
+            if cleaned and cleaned not in keys:
+                keys.append(cleaned)
+    return tuple(keys)
+
+
 def parse_features(value: str | None) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -66,6 +78,7 @@ def get_place_filters(
     q: Annotated[str | None, Query(max_length=100)] = None,
     city_code: str | None = None,
     sport: str | None = None,
+    sports: str | None = None,
     type_famille: str | None = None,
     access_free: bool | None = None,
     nature: Literal["interieur", "exterieur"] | None = None,
@@ -87,7 +100,7 @@ def get_place_filters(
     return PlaceFilters(
         q=cleaned_q,
         city_code=city_code or None,
-        sport=sport or None,
+        sports=parse_sports(sports, sport),
         type_famille=type_famille or None,
         access_free=access_free,
         nature=nature,

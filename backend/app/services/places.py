@@ -1,7 +1,7 @@
 from typing import Any
 
 from geoalchemy2 import Geography, Geometry
-from sqlalchemy import Text, any_, cast, func, literal, or_, select
+from sqlalchemy import cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import PlaceFilters
@@ -32,8 +32,8 @@ def _build_conditions(filters: PlaceFilters) -> tuple[list[Any], Any | None, Any
 
     if filters.city_code:
         conditions.append(Place.city_code == filters.city_code)
-    if filters.sport:
-        conditions.append(literal(filters.sport, type_=Text) == any_(Place.sports))
+    if filters.sports:
+        conditions.append(Place.sports.overlap(list(filters.sports)))
     if filters.type_famille:
         conditions.append(Place.type_famille == filters.type_famille)
     if filters.access_free is not None:
