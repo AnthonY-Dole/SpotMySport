@@ -78,6 +78,9 @@ def test_list_filters_counts_and_csrf(
     body = response.json()
     assert body["total"] == 2
     assert body["counts"] == {"pending": 2, "accepted": 0, "rejected": 0}
+    all_tab = client.get("/api/v1/admin/contributions?status=", headers=headers)
+    assert all_tab.status_code == 200
+    assert all_tab.json()["total"] == 2
 
     assert (
         client.post(

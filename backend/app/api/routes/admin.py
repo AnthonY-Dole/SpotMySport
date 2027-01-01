@@ -233,7 +233,7 @@ def admin_session(request: Request) -> dict[str, object]:
 def admin_contributions(
     session: Annotated[Session, Depends(get_session)],
     _: Annotated[AdminSession, Depends(require_admin)],
-    status: Annotated[str | None, Query(pattern="^(pending|accepted|rejected)$")] = None,
+    status: Annotated[str | None, Query(pattern="^(pending|accepted|rejected|)$")] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> ContributionAdminPage:
@@ -246,7 +246,7 @@ def admin_contributions(
             setattr(counts, key, int(value))
     query = select(Contribution)
     count_query = select(func.count()).select_from(Contribution)
-    if status is not None:
+    if status:
         query = query.where(Contribution.status == status)
         count_query = count_query.where(Contribution.status == status)
     total = int(session.scalar(count_query) or 0)
