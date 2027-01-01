@@ -18,14 +18,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, fetchJson } from '@/api/client';
 import { useMeta, usePlaceSearch } from '@/api/queries';
-import type { MapCollection, MapPlaceFeature } from '@/api/types';
+import type { MapCollection, MapPlaceFeature, MapPlaceProperties } from '@/api/types';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterSheet } from '@/components/FilterSheet';
 import { SearchPill } from '@/components/SearchPill';
 import { MapWebView } from '@/features/map/MapWebView';
 import type { MapHandle } from '@/features/map/MapWebView';
 import type { Bbox, MapToRnMessage } from '@/features/map/bridge';
-import { countVisiblePlaces } from '@/features/map/map-features';
+import { countVisiblePlaces, findPlaceProperties } from '@/features/map/map-features';
 import { PlaceSheet } from '@/features/map/PlaceSheet';
 import { SpotCard } from '@/features/map/SpotCard';
 import { PlaceSuggestions } from '@/features/search/PlaceSuggestions';
@@ -84,7 +84,7 @@ export function MapExplorer({
 
   const [mapReady, setMapReady] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
-  const [selectedFeature, setSelectedFeature] = useState<MapPlaceFeature | null>(null);
+  const [selectedFeature, setSelectedFeature] = useState<MapPlaceProperties | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [searchText, setSearchText] = useState(filters.q ?? '');
@@ -191,10 +191,7 @@ export function MapExplorer({
     }
     const selectedId = selectedIdRef.current;
     if (selectedId !== null) {
-      const refreshed = data.features.find(
-        (feature): feature is MapPlaceFeature =>
-          isPlaceFeature(feature) && feature.properties.id === selectedId,
-      );
+      const refreshed = findPlaceProperties(data.features, selectedId);
       if (refreshed) {
         setSelectedFeature(refreshed);
       } else {
@@ -239,21 +236,21 @@ export function MapExplorer({
       }
       case 'placePress': {
         const data = latestDataRef.current;
-        const feature = data?.features.find(
+        const placeFeature = data?.features.find(
           (item): item is MapPlaceFeature =>
             isPlaceFeature(item) && item.properties.id === message.id,
         );
         selectedIdRef.current = message.id;
-        setSelectedFeature(feature ?? null);
+        setSelectedFeature(data ? findPlaceProperties(data.features, message.id) : null);
         setDetailOpen(false);
         setSearchFocused(false);
         Keyboard.dismiss();
         mapRef.current?.send({ type: 'setSelected', id: message.id });
-        if (feature) {
+        if (placeFeature) {
           mapRef.current?.send({
             type: 'focusPlace',
-            lat: feature.geometry.coordinates[1],
-            lon: feature.geometry.coordinates[0],
+            lat: placeFeature.geometry.coordinates[1],
+            lon: placeFeature.geometry.coordinates[0],
           });
         }
         break;
@@ -556,7 +553,7 @@ export function MapExplorer({
       {selectedFeature && !detailOpen ? (
         <View style={[styles.cardWrap, { bottom: cardBottom }]} pointerEvents="box-none">
           <SpotCard
-            place={selectedFeature.properties}
+            place={selectedFeature}
             onOpen={() => setDetailOpen(true)}
           />
         </View>
@@ -564,9 +561,9 @@ export function MapExplorer({
 
       {selectedFeature && detailOpen ? (
         <PlaceSheet
-          key={selectedFeature.properties.id}
-          placeId={selectedFeature.properties.id}
-          summary={selectedFeature.properties}
+          key={selectedFeature.id}
+          placeId={selectedFeature.id}
+          summary={selectedFeature}
           meta={meta}
           onClose={closePreview}
         />

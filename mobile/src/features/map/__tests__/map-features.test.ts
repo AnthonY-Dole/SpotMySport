@@ -1,4 +1,4 @@
-import { countVisiblePlaces } from '@/features/map/map-features';
+import { countVisiblePlaces, findPlaceProperties } from '@/features/map/map-features';
 import type { MapFeature } from '@/api/types';
 
 const place = (id: number): MapFeature => ({
@@ -21,5 +21,14 @@ describe('countVisiblePlaces', () => {
   it('counts places and clusters but ignores trail features', () => {
     expect(countVisiblePlaces([place(1), trail(1), cluster(3)])).toBe(4);
     expect(countVisiblePlaces([place(1), trail(1), place(2), trail(2)])).toBe(2);
+  });
+});
+
+describe('findPlaceProperties', () => {
+  it('finds places and falls back to trail features with the same id', () => {
+    expect(findPlaceProperties([place(1)], 1)?.kind).toBe('place');
+    expect(findPlaceProperties([trail(2)], 2)).toMatchObject({ kind: 'place', id: 2 });
+    expect(findPlaceProperties([trail(2)], 1)).toBeNull();
+    expect(findPlaceProperties([cluster(3)], 1)).toBeNull();
   });
 });
