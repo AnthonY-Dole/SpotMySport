@@ -6,10 +6,16 @@ import type {
 } from '@/api/types';
 
 export function countVisiblePlaces(features: MapFeature[]): number {
-  return features.reduce((total, feature) => {
-    if (feature.properties.kind === 'trail') return total;
-    return total + (feature.properties.kind === 'cluster' ? feature.properties.count : 1);
-  }, 0);
+  let total = 0;
+  const ids = new Set<number>();
+  for (const feature of features) {
+    if (feature.properties.kind === 'cluster') {
+      total += feature.properties.count;
+    } else {
+      ids.add(feature.properties.id);
+    }
+  }
+  return total + ids.size;
 }
 
 export function findPlaceProperties(

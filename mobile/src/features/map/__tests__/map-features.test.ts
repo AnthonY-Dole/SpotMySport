@@ -18,9 +18,10 @@ const cluster = (count: number): MapFeature => ({
 });
 
 describe('countVisiblePlaces', () => {
-  it('counts places and clusters but ignores trail features', () => {
+  it('counts places, trails and clusters without double-counting an id', () => {
     expect(countVisiblePlaces([place(1), trail(1), cluster(3)])).toBe(4);
     expect(countVisiblePlaces([place(1), trail(1), place(2), trail(2)])).toBe(2);
+    expect(countVisiblePlaces([trail(1), trail(2), cluster(3)])).toBe(5);
   });
 });
 
