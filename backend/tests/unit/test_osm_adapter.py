@@ -23,6 +23,39 @@ def test_build_department_query_uses_osm_split_codes_for_rhone() -> None:
     assert '["ref:INSEE"="69"]' not in query
 
 
+def test_build_department_trails_query_requests_relation_geometry() -> None:
+    query = osm.build_department_trails_query("69")
+    assert '["ref:INSEE"~"^(69D|69M)$"]' in query
+    assert 'relation["route"="mtb"](area.a)' in query
+    assert "out geom;" in query
+    assert "out center tags;" not in query
+
+
+def test_fetch_department_trails_does_not_cache_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[httpx.Request] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        if len(attempts) == 1:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"elements": [{"type": "relation", "id": 9}]})
+
+    monkeypatch.setattr(osm, "settings", osm.settings.model_copy(update={"overpass_url": "https://overpass.test"}))
+    monkeypatch.setattr(osm.time, "sleep", lambda seconds: sleeps.append(seconds))
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        first = osm.fetch_department_trails("69", client=client)
+        second = osm.fetch_department_trails("69", client=client)
+    assert first == second == {"elements": [{"type": "relation", "id": 9}]}
+    assert len(attempts) == 3
+    assert sleeps == [1]
+    assert attempts[0].method == "POST"
+    assert attempts[0].headers["user-agent"] == osm.settings.user_agent
+    assert "route%22%3D%22mtb%22" in attempts[0].content.decode()
+
+
 def test_fetch_department_caches_and_force_refetches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
