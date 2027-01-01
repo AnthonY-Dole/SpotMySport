@@ -14,6 +14,16 @@ SpotMySport brings French sports facilities (Data ES + OpenStreetMap) together i
 
 </div>
 
+## Screenshots
+
+<div align="center">
+
+| Map | Filters | Spot detail |
+| --- | --- | --- |
+| <img src="docs/screenshots/map.png" width="260" alt="Map with sport clusters"> | <img src="docs/screenshots/filters.png" width="260" alt="Sport and distance filters"> | <img src="docs/screenshots/spot-detail.png" width="260" alt="Spot detail sheet"> |
+
+</div>
+
 ## What is it?
 
 - **Map-first mobile app** — MapLibre map, clusters, place sheet and detail pages.

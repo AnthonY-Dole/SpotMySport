@@ -12,7 +12,7 @@ from app.models.place import Place
 from app.services.places import _GEOGRAPHY, _build_conditions, _lat_expr, _lon_expr
 
 MAP_CACHE_CONTROL = "public, max-age=60"
-CLUSTER_ZOOM_OFFSET = 1
+CLUSTER_ZOOM_OFFSET = 2
 
 
 def grid_cell_size(zoom: int) -> float:
@@ -53,13 +53,12 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
         cell = grid_cell_size(cell_zoom)
         ix_column = func.floor(_lon_expr() / cell)
         iy_column = func.floor(_lat_expr() / cell)
-        primary_column = func.min(Place.primary_sport)
         rows = session.execute(
             select(
                 ix_column.label("ix"),
                 iy_column.label("iy"),
                 func.count().label("count"),
-                primary_column.label("primary_sport"),
+                func.mode().within_group(Place.primary_sport).label("primary_sport"),
                 func.avg(_lon_expr()).label("lon"),
                 func.avg(_lat_expr()).label("lat"),
             )
@@ -126,7 +125,7 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                 }
             )
 
-    if map_filters.zoom >= settings.map_cluster_max_zoom:
+    if map_filters.zoom >= settings.map_trail_min_zoom:
         tolerance = max(0.00002, (max_lon - min_lon) / (256 * 2**map_filters.zoom))
         # Simplify turns a single-part MultiLineString into LineString; restore MultiLineString.
         trail_expression = func.ST_AsGeoJSON(

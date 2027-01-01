@@ -3,7 +3,7 @@ import type { Bbox } from '@/api/types';
 export type SearchFilters = {
   q?: string;
   cityCode?: string;
-  sport?: string;
+  sports?: string[];
   typeFamille?: string;
   accessFree?: boolean;
   nature?: 'interieur' | 'exterieur';
@@ -16,7 +16,7 @@ export type SearchFilters = {
 
 export const EMPTY_FILTERS: SearchFilters = { features: [] };
 export type DefaultFilterValues = {
-  sport?: string;
+  sports: string[];
   typeFamille?: string;
   accessFree: boolean | null;
   nature: 'interieur' | 'exterieur' | null;
@@ -25,6 +25,7 @@ export type DefaultFilterValues = {
 };
 
 export const DEFAULT_FILTER_VALUES: DefaultFilterValues = {
+  sports: [],
   accessFree: true,
   nature: 'exterieur',
   features: [],
@@ -38,7 +39,7 @@ export const DEFAULT_FILTERS: SearchFilters = {
 
 export function defaultValuesFromFilters(filters: SearchFilters): DefaultFilterValues {
   return {
-    ...(filters.sport ? { sport: filters.sport } : {}),
+    sports: filters.sports ? [...filters.sports] : [],
     ...(filters.typeFamille ? { typeFamille: filters.typeFamille } : {}),
     accessFree: filters.accessFree ?? null,
     nature: filters.nature ?? null,
@@ -49,7 +50,7 @@ export function defaultValuesFromFilters(filters: SearchFilters): DefaultFilterV
 
 export function defaultValuesToFilters(values: DefaultFilterValues): SearchFilters {
   return {
-    ...(values.sport ? { sport: values.sport } : {}),
+    ...(values.sports.length > 0 ? { sports: [...values.sports] } : {}),
     ...(values.typeFamille ? { typeFamille: values.typeFamille } : {}),
     accessFree: values.accessFree === null ? undefined : values.accessFree,
     nature: values.nature === null ? undefined : values.nature,
@@ -76,13 +77,19 @@ export function parseDefaultValues(input: unknown): DefaultFilterValues {
   const features = Array.isArray(raw.features)
     ? raw.features.filter((item): item is string => typeof item === 'string' && item.length > 0)
     : [];
-  const sport = typeof raw.sport === 'string' && raw.sport.trim() ? raw.sport.trim() : undefined;
+  const sports = Array.isArray(raw.sports)
+    ? raw.sports.filter(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0,
+      )
+    : typeof raw.sport === 'string' && raw.sport.trim()
+      ? [raw.sport.trim()]
+      : [];
   const typeFamille =
     typeof raw.typeFamille === 'string' && raw.typeFamille.trim()
       ? raw.typeFamille.trim()
       : undefined;
   return {
-    ...(sport ? { sport } : {}),
+    sports: Array.from(new Set(sports)),
     ...(typeFamille ? { typeFamille } : {}),
     accessFree,
     nature,
@@ -101,7 +108,7 @@ export function filtersToParams(
   const q = filters.q?.trim();
   if (q) params.q = q;
   if (filters.cityCode) params.city_code = filters.cityCode;
-  if (filters.sport) params.sport = filters.sport;
+  if (filters.sports && filters.sports.length > 0) params.sports = filters.sports.join(',');
   if (filters.typeFamille) params.type_famille = filters.typeFamille;
   if (filters.accessFree !== undefined) params.access_free = String(filters.accessFree);
   if (filters.nature) params.nature = filters.nature;
@@ -111,7 +118,9 @@ export function filtersToParams(
   }
   if (filters.lat !== undefined) params.lat = String(filters.lat);
   if (filters.lon !== undefined) params.lon = String(filters.lon);
-  if (filters.radiusKm !== undefined) params.radius_km = String(filters.radiusKm);
+  if (filters.radiusKm !== undefined && filters.lat !== undefined && filters.lon !== undefined) {
+    params.radius_km = String(filters.radiusKm);
+  }
   if (extra) {
     for (const [key, value] of Object.entries(extra)) {
       if (value !== undefined) {
@@ -202,7 +211,18 @@ export function filtersFromParams(
 ): SearchFilters {
   const q = firstParam(params.q)?.trim() || undefined;
   const cityCode = firstParam(params.city_code)?.trim() || undefined;
-  const sport = firstParam(params.sport)?.trim() || undefined;
+  const sportValues = [
+    ...(Array.isArray(params.sports) ? params.sports : [params.sports ?? '']),
+    firstParam(params.sport) ?? '',
+  ];
+  const sports = Array.from(
+    new Set(
+      sportValues
+        .flatMap((value) => value.split(','))
+        .map((key) => key.trim())
+        .filter(Boolean),
+    ),
+  );
   const typeFamille = firstParam(params.type_famille)?.trim() || undefined;
   const accessFree = parseBooleanParam(firstParam(params.access_free));
   const natureRaw = firstParam(params.nature);
@@ -227,7 +247,7 @@ export function filtersFromParams(
   return {
     q,
     cityCode,
-    sport,
+    sports,
     typeFamille,
     accessFree,
     nature,
@@ -252,7 +272,7 @@ export function filtersFromRoute(
     ...defaults,
     ...(has('q') ? { q: parsed.q } : {}),
     ...(has('city_code') ? { cityCode: parsed.cityCode } : {}),
-    ...(has('sport') ? { sport: parsed.sport } : {}),
+    ...(has('sports') || has('sport') ? { sports: parsed.sports } : {}),
     ...(has('type_famille') ? { typeFamille: parsed.typeFamille } : {}),
     ...(has('access_free') ? { accessFree: parsed.accessFree } : {}),
     ...(has('nature') ? { nature: parsed.nature } : {}),
@@ -266,12 +286,12 @@ export function filtersFromRoute(
 
 export function activeFilterCount(filters: SearchFilters): number {
   let count = 0;
-  if (filters.sport) count += 1;
+  if (filters.sports && filters.sports.length > 0) count += 1;
   if (filters.typeFamille) count += 1;
   if (filters.accessFree !== undefined) count += 1;
   if (filters.nature) count += 1;
   if (filters.wheelchair !== undefined) count += 1;
   if (filters.features && filters.features.length > 0) count += 1;
-  if (filters.radiusKm !== undefined) count += 1;
+  if (filters.lat !== undefined && filters.lon !== undefined) count += 1;
   return count;
 }

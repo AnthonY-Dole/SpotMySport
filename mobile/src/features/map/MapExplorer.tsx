@@ -4,9 +4,7 @@ import {
   Alert,
   Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
@@ -31,7 +29,6 @@ import { SpotCard } from '@/features/map/SpotCard';
 import { PlaceSuggestions } from '@/features/search/PlaceSuggestions';
 import type { SuggestionPlace } from '@/features/search/PlaceSuggestions';
 import {
-  activeFilterCount,
   filtersForMapSuggestions,
   filtersToMapParams,
   filtersToParams,
@@ -39,8 +36,7 @@ import {
 } from '@/lib/filters';
 import type { SearchFilters } from '@/lib/filters';
 import { sportShortLabel } from '@/lib/format';
-import { sportIcon } from '@/lib/sport-icons';
-import { fonts, gradients, softShadow } from '@/theme/tokens';
+import { gradients, softShadow } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Camera = { bbox: Bbox; zoom: number };
@@ -49,9 +45,7 @@ type MapExplorerProps = {
   filters: SearchFilters;
   onChange: (filters: SearchFilters) => void;
   showSearchBar?: boolean;
-  showSportChips?: boolean;
   showFilterButton?: boolean;
-  showLegend?: boolean;
 };
 
 function isPlaceFeature(feature: { properties: { kind: string } }): feature is MapPlaceFeature {
@@ -62,7 +56,6 @@ export function MapExplorer({
   filters,
   onChange,
   showSearchBar = true,
-  showSportChips = true,
   showFilterButton = true,
 }: MapExplorerProps) {
   const { theme } = useTheme();
@@ -295,7 +288,6 @@ export function MapExplorer({
       ? mapQuery.error.message
       : "Impossible de charger les équipements de la zone.";
 
-  const activeCount = activeFilterCount(filters);
   const resultCount = mapQuery.data ? (mapQuery.data.total ?? visibleTotal) : undefined;
 
   const usingQuery = trimmedSearch.length >= 2;
@@ -333,66 +325,7 @@ export function MapExplorer({
   const tabbarBottom = Math.max(insets.bottom, 22);
   const cardBottom = tabbarBottom + 64 + 14;
 
-  const renderChipContent = (
-    label: string,
-    icon: React.ComponentProps<typeof Ionicons>['name'],
-    selected: boolean,
-    dark = false,
-  ) => (
-    <View
-      style={[
-        styles.chip,
-        selected
-          ? { paddingLeft: 12, paddingRight: 15 }
-          : [
-              styles.chipIdle,
-              {
-                backgroundColor: dark ? colors.surface : 'rgba(255,254,250,0.95)',
-                borderColor: dark ? colors.border : 'rgba(255,255,255,0.9)',
-                paddingHorizontal: 13,
-              },
-            ],
-      ]}
-    >
-      <Ionicons name={icon} size={14} color={selected ? '#FFFFFF' : '#26372C'} />
-      <Text style={[styles.chipText, { color: selected ? '#FFFFFF' : '#26372C' }]}>
-        {label}
-      </Text>
-    </View>
-  );
-
-  const renderSportChip = (
-    label: string,
-    icon: React.ComponentProps<typeof Ionicons>['name'],
-    selected: boolean,
-    onPress: () => void,
-    accessibilityLabel: string,
-  ) => (
-    <Pressable
-      key={label}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      hitSlop={{ top: 3, bottom: 3 }}
-      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-    >
-      {selected ? (
-        <LinearGradient
-          colors={gradients.forest}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.selectedChipShadow}
-        >
-          {renderChipContent(label, icon, true)}
-        </LinearGradient>
-      ) : (
-        renderChipContent(label, icon, false, theme.scheme === 'dark')
-      )}
-    </Pressable>
-  );
-
-  const showTopOverlay = showSearchBar || showSportChips || showFilterButton;
+  const showTopOverlay = showSearchBar || showFilterButton;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -440,7 +373,7 @@ export function MapExplorer({
               {showFilterButton && !panelOpen ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={activeCount > 0 ? `Filtres (${activeCount})` : 'Filtres'}
+                  accessibilityLabel="Filtres"
                   onPress={() => {
                     setSearchFocused(false);
                     Keyboard.dismiss();
@@ -456,11 +389,6 @@ export function MapExplorer({
                   >
                     <Ionicons name="options-outline" size={22} color="#FFFFFF" />
                   </LinearGradient>
-                  {activeCount > 0 ? (
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{activeCount}</Text>
-                    </View>
-                  ) : null}
                 </Pressable>
               ) : null}
             </View>
@@ -476,38 +404,6 @@ export function MapExplorer({
               onSelect={selectSuggestion}
               onSeeAll={seeAllSuggestions}
             />
-          ) : null}
-
-          {!panelOpen && (showSportChips || showFilterButton) ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              style={styles.chipsScroll}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {showSportChips ? (
-                <>
-                  {renderSportChip(
-                    'Tous',
-                    'apps-outline',
-                    filters.sport === undefined,
-                    () => onChange({ ...filters, sport: undefined }),
-                    'Tous les sports',
-                  )}
-                  {(meta?.sports ?? []).map((sport) => {
-                    const selected = filters.sport === sport.key;
-                    return renderSportChip(
-                      sport.label,
-                      sportIcon(sport.key),
-                      selected,
-                      () => onChange({ ...filters, sport: selected ? undefined : sport.key }),
-                      sport.label,
-                    );
-                  })}
-                </>
-              ) : null}
-            </ScrollView>
           ) : null}
 
           {mapQuery.isError ? (
@@ -622,64 +518,6 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
     elevation: 9,
-  },
-  badge: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    minWidth: 19,
-    height: 19,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#F6F3EC',
-    backgroundColor: '#DD7037',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  badgeText: {
-    color: '#FFFFFF',
-    fontFamily: fonts.extrabold,
-    fontSize: 9,
-    lineHeight: 11,
-  },
-  chipsScroll: {
-    marginHorizontal: -18,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 2,
-  },
-  chip: {
-    height: 38,
-    borderRadius: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  chipIdle: {
-    borderWidth: 1,
-    shadowColor: '#0F2016',
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  selectedChipShadow: {
-    borderRadius: 999,
-    shadowColor: '#1B4331',
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  chipText: {
-    fontFamily: fonts.bold,
-    fontSize: 12,
-    letterSpacing: -0.1,
   },
   mapTools: {
     position: 'absolute',

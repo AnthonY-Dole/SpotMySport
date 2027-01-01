@@ -253,6 +253,10 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
     ):
         mapping_activities.insert(0, "BMX")
     primary_sport, sports = canonical_sports(mapping_activities, type_famille, type_name)
+    city_name = clean_text(row.get("new_name"))
+    if name.strip().casefold() == "street workout" and city_name:
+        name = f"Street workout {city_name}"
+
     return NormalizedPlace(
         source="data_es",
         source_id=source_id,
@@ -267,7 +271,7 @@ def normalize_data_es_row(row: Mapping[str, str]) -> NormalizedPlace | None:
         nature=parse_nature(row.get("equip_nature")),
         address=clean_text(row.get("inst_adresse")),
         postal_code=normalize_postal_code(row.get("inst_cp")),
-        city_name=clean_text(row.get("new_name")),
+        city_name=city_name,
         city_code=clean_text(row.get("new_code")),
         department_code=clean_text(row.get("dep_code")),
         department_name=clean_text(row.get("dep_nom")),
@@ -443,9 +447,6 @@ def normalize_osm_element(
     if element_type == "relation" and lower_tag("route") == "mtb":
         return _normalize_mtb_trail(element, tags, name, element_type, element_id, department_code)
 
-    if name is None:
-        return None
-
     if element_type == "node":
         raw_lat, raw_lon = element.get("lat"), element.get("lon")
     else:
@@ -500,6 +501,12 @@ def normalize_osm_element(
             sport for sport in sports if sport not in {"street_workout", "fitness"}
         ]
 
+    if name is None:
+        if leisure != "fitness_station":
+            return None
+        addr_city = tag("addr:city")
+        name = f"Street workout {addr_city}" if addr_city else "Street workout"
+
     indoor_tokens = {
         value for value in (lower_tag("indoor"), lower_tag("location")) if value is not None
     }
@@ -516,7 +523,14 @@ def normalize_osm_element(
     address = " ".join(address_parts) if address_parts else None
 
     fee = lower_tag("fee")
-    access_free = True if fee == "no" else False if fee == "yes" else None
+    if fee == "no":
+        access_free = True
+    elif fee == "yes":
+        access_free = False
+    elif nature == "exterieur":
+        access_free = True
+    else:
+        access_free = None
     access = lower_tag("access")
     if access in {"no", "private"}:
         access_public: bool | None = False

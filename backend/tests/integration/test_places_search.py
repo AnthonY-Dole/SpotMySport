@@ -171,6 +171,21 @@ def test_sport_filter_matches_any_sport_of_multisport_place(client, db_session):
     assert ids == {basketball, mixed}
 
 
+def test_multi_sport_filter_returns_union(client, db_session):
+    football, basketball, _, football_synthetic, _ = seed_search_places(db_session)
+
+    result = get_places(client, sports="football,basketball")
+    assert {item["id"] for item in result["items"]} == {
+        football,
+        basketball,
+        football_synthetic,
+    }
+    assert result["total"] == 3
+
+    assert get_places(client, sports="football, basketball,football")["total"] == 3
+    assert get_places(client, sport="football", sports="basketball")["total"] == 3
+
+
 def test_features_filter_requires_all_requested_features(client, db_session):
     football, _, _, _, _ = seed_search_places(db_session)
 

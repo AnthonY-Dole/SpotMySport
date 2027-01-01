@@ -24,7 +24,7 @@ def test_fitness_places_are_excluded_from_search_and_map(
 
     map_response = client.get(
         "/api/v1/places/map",
-        params={"bbox": "4.2,45.3,4.95,45.82", "zoom": 12},
+        params={"bbox": "4.2,45.3,4.95,45.82", "zoom": 13},
     )
     assert map_response.status_code == 200
     features = map_response.json()["features"]

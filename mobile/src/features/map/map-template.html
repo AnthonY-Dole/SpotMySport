@@ -71,28 +71,28 @@
 
         var PALETTES = {
           light: {
-            background: '#EAE8DB',
-            water: '#B5D3D7',
-            waterLabel: '#5B7F82',
-            park: '#CCD9B6',
-            wood: '#C3D3AC',
-            sand: '#E8E0C6',
-            snow: '#F4F1E7',
-            residential: '#EAE8DB',
-            commercial: '#EBE3CC',
-            industrial: '#E4DFD2',
-            school: '#EBE3CC',
-            hospital: '#EFE4DA',
-            cemetery: '#C9D8B5',
-            building: '#DCD3BF',
-            buildingTop: '#E8DFCC',
-            road: '#FCFAF3',
-            roadMinor: '#F8F4EA',
-            path: '#E2D8C3',
-            casing: '#C8C0AC',
-            rail: '#CFC6B4',
-            label: '#4B5D4B',
-            labelHalo: '#EAE8DB',
+            background: '#F4F4EF',
+            water: '#9FD8EE',
+            waterLabel: '#437F97',
+            park: '#C4E5BE',
+            wood: '#A9D3AF',
+            sand: '#EAE3CD',
+            snow: '#F9F9F6',
+            residential: '#FCFCFA',
+            commercial: '#F7F7F3',
+            industrial: '#EFEFEA',
+            school: '#FAF3E7',
+            hospital: '#FCF0EC',
+            cemetery: '#D9EAD7',
+            building: '#E9E9E4',
+            buildingTop: '#F3F3EE',
+            road: '#FFFFFF',
+            roadMinor: '#FAFAF7',
+            path: '#DCDAD1',
+            casing: '#CFCDC4',
+            rail: '#CFCDC5',
+            label: '#31463C',
+            labelHalo: '#FFFFFF',
             clusterBg: 'rgba(255,254,250,0.9)',
             clusterText: '#1B3124',
             clusterStroke: 'rgba(255,255,255,0.9)',
@@ -545,7 +545,8 @@
           features.forEach(function (feature) {
             if (!feature.properties || feature.properties.kind !== 'cluster') return;
             var count = Number(feature.properties.count) || 0;
-            var id = 'cluster-' + count;
+            var sport = feature.properties.primary_sport || 'autre';
+            var id = 'cluster-' + sport + '-' + count;
             if (map.hasImage && map.hasImage(id)) return;
             var ratio = 2;
             var label = count >= 1000 ? Math.floor(count / 1000) + 'k spots' : count + (count > 1 ? ' spots' : ' spot');
@@ -573,7 +574,7 @@
             ctx.stroke();
             ctx.beginPath();
             ctx.arc(17.5, 17, 3.5, 0, Math.PI * 2);
-            ctx.fillStyle = '#D96B2B';
+            ctx.fillStyle = pinColor(sport);
             ctx.fill();
             ctx.fillStyle = currentScheme === 'dark' ? '#F3F6F3' : '#1B3124';
             ctx.font = '800 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -687,7 +688,7 @@
               source: 'spots',
               filter: ['==', ['get', 'kind'], 'cluster'],
               layout: {
-                'icon-image': ['concat', 'cluster-', ['to-string', ['get', 'count']]],
+                'icon-image': ['concat', 'cluster-', ['get', 'primary_sport'], '-', ['to-string', ['get', 'count']]],
                 'icon-anchor': 'center',
                 'icon-allow-overlap': true,
                 'icon-ignore-placement': true,

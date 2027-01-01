@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from app.ingestion.apply import _pick_nearest_city
 from app.ingestion.normalize import normalize_osm_element
 
 
@@ -376,3 +377,79 @@ def test_normalize_osm_bmx_pump_track_and_mixed_sports() -> None:
     assert pump_tag is not None
     assert pump_tag.primary_sport == "bmx"
     assert pump_tag.sports == ("bmx",)
+
+
+def test_normalize_unnamed_fitness_station_gets_public_fallback_name() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "way",
+            "id": 622387040,
+            "center": {"lat": 43.5480143, "lon": 7.0104953},
+            "tags": {"leisure": "fitness_station", "lit": "yes", "sport": "multi"},
+        }
+    )
+    assert item is not None
+    assert item.name == "Street workout"
+    assert item.primary_sport == "street_workout"
+    assert item.sports == ("street_workout", "multisports")
+    assert item.nature == "exterieur"
+    assert item.access_free is True
+
+
+def test_normalize_named_fitness_station_without_fee_is_inferred_public() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 7,
+            "lat": 43.55,
+            "lon": 7.01,
+            "tags": {"leisure": "fitness_station", "sport": "fitness", "name": "Parc"},
+        }
+    )
+    assert item is not None
+    assert item.access_free is True
+
+
+def test_normalize_indoor_leisure_without_fee_stays_unknown_access() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 8,
+            "lat": 43.55,
+            "lon": 7.01,
+            "tags": {"leisure": "pitch", "indoor": "yes", "sport": "basketball", "name": "Salle"},
+        }
+    )
+    assert item is not None
+    assert item.nature == "interieur"
+    assert item.access_free is None
+
+
+def test_normalize_unnamed_fitness_station_uses_addr_city_in_name() -> None:
+    item = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 501,
+            "lat": 43.7009,
+            "lon": 7.2689,
+            "tags": {
+                "leisure": "fitness_station",
+                "sport": "fitness",
+                "addr:city": "Nice",
+            },
+        }
+    )
+    assert item is not None
+    assert item.name == "Street workout Nice"
+    assert item.city_name == "Nice"
+
+
+def test_pick_nearest_city_uses_latitude_scaled_distance() -> None:
+    cities = [
+        ("75056", "Paris", 48.8566, 2.3522, "75", "Paris", "11", "Île-de-France"),
+        ("69123", "Lyon", 45.7640, 4.8357, "69", "Rhône", "84", "Auvergne-Rhône-Alpes"),
+        ("06029", "Cannes", 43.5528, 7.0174, "06", "Alpes-Maritimes", "93", "PACA"),
+    ]
+    nearest = _pick_nearest_city(cities, 43.5480143, 7.0104953)
+    assert nearest is not None
+    assert nearest[1] == "Cannes"
