@@ -97,22 +97,24 @@ Vélo.
 - OSM :
   - `OSM_SPORT_MAP` mappe `bmx → bmx`, `cycling → cyclisme`, `mtb → cyclisme` ;
   - si les tags indiquent un BMX / pump track (`sport` contient `bmx`,
-    `cycling=pump_track` ou `track=pump_track`), le lieu est classé **uniquement** en
-    `bmx` (`primary_sport = "bmx"`, `sports = ("bmx",)`), sans `cyclisme`, sans autre
-    sport et sans repli `leisure=track → athletisme` ; `raw_activities` garde les tags
-    bruts ;
+    `cycling=pump_track` ou `track=pump_track`), le lieu a
+    `primary_sport = "bmx"` et `sports` commence par `"bmx"`, sans `cyclisme` ; les
+    autres sports éventuels (ex. `skatepark`) sont conservés après `bmx` ; pas de repli
+    `leisure=track → athletisme` ; `raw_activities` garde les tags bruts ;
   - les autres équipements cyclistes restent en `cyclisme` (Vélo).
 - Data ES :
   - retirer `bmx` des mots-clés « cyclisme » ; ajouter une règle `bmx` avec `bmx`,
     `pump track`, `pumptrack` (ordre avant les autres règles) ; les activités `VTT`
     restent mappées vers `cyclisme` ;
   - si une activité, le nom, l'observation ou le type mentionne BMX / pump track, le
-    lieu est classé uniquement en `bmx` (avant tout repli sur `type_famille` /
-    `type_name`), par exemple `aps_name=BMX` + `type_name="Piste d'athlétisme"` devient
-    BMX et non athlétisme ;
+    lieu a `primary_sport = "bmx"` et `sports` commence par `"bmx"`, sans `cyclisme` ;
+    les autres sports (ex. `skatepark`) sont conservés. Le classement BMX se fait avant
+    tout repli sur `type_famille` / `type_name`, donc `aps_name=BMX` +
+    `type_name="Piste d'athlétisme"` devient BMX (sans athlétisme) ;
   - aucun type BMX / pump track n'est rejeté.
 - Données existantes :
-  - la migration 0004 reclasse en `bmx` (`primary_sport = 'bmx'`, `sports = ['bmx']`,
+  - la migration 0004 reclasse en `bmx` (`primary_sport = 'bmx'`,
+    `sports = ['bmx'] || (sports sans 'cyclisme'/'bmx'/'athletisme')`,
     `is_active` inchangé) les lieux actifs ou non dont `raw_activities`, nom, type ou
     famille mentionne BMX / pump track ; cela récupère aussi les anciens replis
     `athletisme` ;
@@ -190,7 +192,8 @@ Vélo.
   lieu `vtt` actif) et un pump track (`bmx` actif) ; `/places/map` zoom 8 sans tracé,
   zoom 12 avec feature `trail` `MultiLineString` et feature `place` du même id ; filtres
   `vtt` et `bmx` ; migration/reclassement des anciens lieux BMX.
-- Mobile : `npm run typecheck`, tests existants, rebuild `map-html.generated.ts`.
+- Mobile : `npm run typecheck`, tests existants (labels `bmx` / `vtt` / `cyclisme`
+  « Vélo », template à jour), rebuild `map-html.generated.ts`.
 - Contrôle manuel sur la Savoie : import du département, tracés visibles au zoom 12,
   fiche accessible au clic, pompes/pump tracks dans BMX, VTT uniquement les tracés,
   Vélo sans BMX.
