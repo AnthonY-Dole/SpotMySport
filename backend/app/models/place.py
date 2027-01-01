@@ -28,6 +28,7 @@ class Place(Base):
     __table_args__ = (
         CheckConstraint("nature IN ('interieur', 'exterieur')", name="ck_places_nature"),
         Index("ix_places_location", "location", postgresql_using="gist"),
+        Index("ix_places_route_geometry", "route_geometry", postgresql_using="gist"),
         Index("ix_places_sports", "sports", postgresql_using="gin"),
         Index("ix_places_search_vector", "search_vector", postgresql_using="gin"),
         Index("ix_places_city_code", "city_code"),

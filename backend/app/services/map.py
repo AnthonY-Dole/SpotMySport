@@ -30,10 +30,14 @@ def cell_bounds(ix: int, iy: int, zoom: int) -> tuple[float, float, float, float
 
 
 def build_map_feature_collection(session: Session, map_filters: MapFilters) -> dict[str, Any]:
-    conditions, _, _ = _build_conditions(replace(map_filters.filters, bbox=None))
+    base_conditions, _, _ = _build_conditions(replace(map_filters.filters, bbox=None))
     min_lon, min_lat, max_lon, max_lat = map_filters.bbox
     envelope = func.ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326)
-    conditions.append(Place.location.op("&&")(cast(envelope, _GEOGRAPHY)))
+    conditions = [
+        *base_conditions,
+        Place.route_geometry.is_(None),
+        Place.location.op("&&")(cast(envelope, _GEOGRAPHY)),
+    ]
 
     settings = get_settings()
     always_cluster = map_filters.zoom < settings.map_cluster_max_zoom
@@ -85,11 +89,6 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                 }
             )
     else:
-        tolerance = max(0.00002, (max_lon - min_lon) / (256 * 2**map_filters.zoom))
-        # Simplify turns a single-part MultiLineString into LineString; restore MultiLineString.
-        trail_expression = func.ST_AsGeoJSON(
-            func.ST_Multi(func.ST_SimplifyPreserveTopology(Place.route_geometry, tolerance))
-        ).label("trail")
         place_rows = session.execute(
             select(
                 Place.id,
@@ -101,40 +100,73 @@ def build_map_feature_collection(session: Session, map_filters: MapFilters) -> d
                 Place.city_name,
                 _lon_expr().label("lon"),
                 _lat_expr().label("lat"),
-                trail_expression,
             )
             .where(*conditions)
             .order_by(Place.id.asc())
             .limit(settings.map_max_features)
         ).all()
-        for row in place_rows:
-            properties = {
-                "kind": "place",
-                "id": row.id,
-                "name": row.name,
-                "primary_sport": row.primary_sport,
-                "type_famille": row.type_famille,
-                "access_free": row.access_free,
-                "nature": row.nature,
-                "city_name": row.city_name,
-            }
+        for place_row in place_rows:
             features.append(
                 {
                     "type": "Feature",
                     "geometry": {
                         "type": "Point",
-                        "coordinates": [float(row.lon), float(row.lat)],
+                        "coordinates": [float(place_row.lon), float(place_row.lat)],
                     },
-                    "properties": properties,
+                    "properties": {
+                        "kind": "place",
+                        "id": place_row.id,
+                        "name": place_row.name,
+                        "primary_sport": place_row.primary_sport,
+                        "type_famille": place_row.type_famille,
+                        "access_free": place_row.access_free,
+                        "nature": place_row.nature,
+                        "city_name": place_row.city_name,
+                    },
                 }
             )
-            if row.trail is not None:
-                features.append(
-                    {
-                        "type": "Feature",
-                        "geometry": json.loads(row.trail),
-                        "properties": {**properties, "kind": "trail"},
-                    }
-                )
+
+    if map_filters.zoom >= settings.map_cluster_max_zoom:
+        tolerance = max(0.00002, (max_lon - min_lon) / (256 * 2**map_filters.zoom))
+        # Simplify turns a single-part MultiLineString into LineString; restore MultiLineString.
+        trail_expression = func.ST_AsGeoJSON(
+            func.ST_Multi(func.ST_SimplifyPreserveTopology(Place.route_geometry, tolerance))
+        ).label("trail")
+        trail_rows = session.execute(
+            select(
+                Place.id,
+                Place.name,
+                Place.primary_sport,
+                Place.type_famille,
+                Place.access_free,
+                Place.nature,
+                Place.city_name,
+                trail_expression,
+            )
+            .where(
+                *base_conditions,
+                Place.route_geometry.is_not(None),
+                func.ST_Intersects(Place.route_geometry, envelope),
+            )
+            .order_by(Place.id.asc())
+            .limit(settings.map_max_features)
+        ).all()
+        for trail_row in trail_rows:
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": json.loads(trail_row.trail),
+                    "properties": {
+                        "kind": "trail",
+                        "id": trail_row.id,
+                        "name": trail_row.name,
+                        "primary_sport": trail_row.primary_sport,
+                        "type_famille": trail_row.type_famille,
+                        "access_free": trail_row.access_free,
+                        "nature": trail_row.nature,
+                        "city_name": trail_row.city_name,
+                    },
+                }
+            )
 
     return {"type": "FeatureCollection", "features": features}

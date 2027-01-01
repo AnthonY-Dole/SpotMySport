@@ -22,6 +22,7 @@ def test_places_geo_and_search_indexes_exist(db_session: Session) -> None:
     ).scalars()
     defs = list(rows)
     assert any("USING gist" in d and "location" in d for d in defs)
+    assert any("USING gist" in d and "route_geometry" in d for d in defs)
     assert any("USING gin" in d and "search_vector" in d for d in defs)
 
 

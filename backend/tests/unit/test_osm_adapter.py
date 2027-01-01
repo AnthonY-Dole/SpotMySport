@@ -27,6 +27,10 @@ def test_build_department_trails_query_requests_relation_geometry() -> None:
     query = osm.build_department_trails_query("69")
     assert '["ref:INSEE"~"^(69D|69M)$"]' in query
     assert 'relation["route"="mtb"](area.a)' in query
+    assert 'way["highway"~"^(path|track)$"]["mtb:scale"](area.a)' in query
+    assert 'way["highway"~"^(path|track)$"]["mtb"~"^(yes|designated)$"](area.a)' in query
+    assert "(.allways; - .routeways;)->.standalone;" in query
+    assert "(.routes; .standalone;);" in query
     assert "out geom;" in query
     assert "out center tags;" not in query
 

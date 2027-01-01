@@ -55,7 +55,14 @@ def build_department_trails_query(dep_code: str) -> str:
     return (
         "[out:json][timeout:180]; "
         f'area["boundary"="administrative"]["admin_level"="6"][{insee_filter}]->.a; '
-        'relation["route"="mtb"](area.a); '
+        'relation["route"="mtb"](area.a)->.routes; '
+        "way(r.routes)->.routeways; "
+        "( "
+        'way["highway"~"^(path|track)$"]["mtb:scale"](area.a); '
+        'way["highway"~"^(path|track)$"]["mtb"~"^(yes|designated)$"](area.a); '
+        ")->.allways; "
+        "(.allways; - .routeways;)->.standalone; "
+        "(.routes; .standalone;); "
         "out geom;"
     )
 

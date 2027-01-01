@@ -221,7 +221,7 @@ def _apply_department(
                     local.record_skip("ambiguous")
             applied = local.created + local.merged + local.updated
             set_checkpoint(
-                session, "osm", f"dep:v2:{code}", {"elements": len(elements), "applied": applied}
+                session, "osm", f"dep:v3:{code}", {"elements": len(elements), "applied": applied}
             )
             session.commit()
         except Exception:
@@ -275,7 +275,7 @@ def run_osm(
     try:
         for code in dept_list:
             with session_factory() as session:
-                if not force and get_checkpoint(session, "osm", f"dep:v2:{code}") is not None:
+                if not force and get_checkpoint(session, "osm", f"dep:v3:{code}") is not None:
                     continue
             attempted += 1
             cached = osm_cache_path(cache_dir, code).exists() and not force

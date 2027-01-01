@@ -298,12 +298,28 @@ def _tag_value(value: object) -> str | None:
     return clean_text(str(value))
 
 
-def _normalize_mtb_trail(
-    element: Mapping[str, Any],
+def _geometry_line(geometry: object) -> list[tuple[float, float]]:
+    line: list[tuple[float, float]] = []
+    for point in geometry if isinstance(geometry, list) else ():
+        if not isinstance(point, Mapping):
+            continue
+        pair = parse_coordinates(
+            None,
+            str(point.get("lon")) if point.get("lon") is not None else None,
+            str(point.get("lat")) if point.get("lat") is not None else None,
+        )
+        if pair is None or (line and line[-1] == pair):
+            continue
+        line.append(pair)
+    return line if len(line) >= 2 else []
+
+
+def _mtb_trail_place(
     tags: Mapping[str, Any],
-    name: str | None,
-    element_type: str,
-    element_id: object,
+    name: str,
+    source_id: str,
+    lines: list[list[tuple[float, float]]],
+    type_name: str,
     department_code: str | None,
 ) -> NormalizedPlace | None:
     def tag(key: str) -> str | None:
@@ -313,31 +329,7 @@ def _normalize_mtb_trail(
         value = tag(key)
         return value.lower() if value is not None else None
 
-    if name is None or lower_tag("access") in {"no", "private"}:
-        return None
-    lines: list[list[tuple[float, float]]] = []
-    raw_members = element.get("members")
-    for member in raw_members if isinstance(raw_members, list) else ():
-        if not isinstance(member, Mapping) or _tag_value(member.get("type")) != "way":
-            continue
-        geometry = member.get("geometry")
-        if not isinstance(geometry, list):
-            continue
-        line: list[tuple[float, float]] = []
-        for point in geometry:
-            if not isinstance(point, Mapping):
-                continue
-            pair = parse_coordinates(
-                None,
-                str(point.get("lon")) if point.get("lon") is not None else None,
-                str(point.get("lat")) if point.get("lat") is not None else None,
-            )
-            if pair is None or (line and line[-1] == pair):
-                continue
-            line.append(pair)
-        if len(line) >= 2:
-            lines.append(line)
-    if not lines:
+    if lower_tag("access") in {"no", "private"}:
         return None
     points = [pair for line in lines for pair in line]
     lat = sum(pair[0] for pair in points) / len(points)
@@ -347,7 +339,6 @@ def _normalize_mtb_trail(
         + ",".join("(" + ",".join(f"{pair[1]} {pair[0]}" for pair in line) + ")" for line in lines)
         + ")"
     )
-    source_id = f"{element_type}/{element_id}"
     fee = lower_tag("fee")
     access_free = fee != "yes"
     access = lower_tag("access")
@@ -368,7 +359,7 @@ def _normalize_mtb_trail(
         description=tag("description"),
         primary_sport="vtt",
         sports=("vtt",),
-        type_name="Circuit VTT",
+        type_name=type_name,
         type_famille="Sentier VTT",
         nature="exterieur",
         address=None,
@@ -393,8 +384,75 @@ def _normalize_mtb_trail(
         is_active=True,
         source_ids=(source_id,),
         equipment_count=1,
-        equipment_breakdown={"Circuit VTT": 1},
+        equipment_breakdown={type_name: 1},
         route_geometry=wkt,
+    )
+
+
+def _normalize_mtb_trail(
+    element: Mapping[str, Any],
+    tags: Mapping[str, Any],
+    name: str | None,
+    element_type: str,
+    element_id: object,
+    department_code: str | None,
+) -> NormalizedPlace | None:
+    if name is None:
+        return None
+    lines: list[list[tuple[float, float]]] = []
+    raw_members = element.get("members")
+    for member in raw_members if isinstance(raw_members, list) else ():
+        if not isinstance(member, Mapping) or _tag_value(member.get("type")) != "way":
+            continue
+        line = _geometry_line(member.get("geometry"))
+        if line:
+            lines.append(line)
+    if not lines:
+        return None
+    return _mtb_trail_place(
+        tags,
+        name,
+        f"{element_type}/{element_id}",
+        lines,
+        "Circuit VTT",
+        department_code,
+    )
+
+
+def _normalize_mtb_way(
+    element: Mapping[str, Any],
+    tags: Mapping[str, Any],
+    name: str | None,
+    element_id: object,
+    department_code: str | None,
+) -> NormalizedPlace | None:
+    def tag(key: str) -> str | None:
+        return _tag_value(tags.get(key))
+
+    def lower_tag(key: str) -> str | None:
+        value = tag(key)
+        return value.lower() if value is not None else None
+
+    if lower_tag("highway") not in {"path", "track"}:
+        return None
+    if lower_tag("bicycle") in {"no", "private"}:
+        return None
+    has_mtb = lower_tag("mtb") in {"yes", "designated"} or tag("mtb:scale") is not None
+    if not has_mtb:
+        return None
+    line = _geometry_line(element.get("geometry"))
+    if not line:
+        return None
+    if name is None:
+        ref = tag("ref")
+        name = f"Sentier VTT {ref}" if ref is not None else "Sentier VTT"
+    return _mtb_trail_place(
+        tags,
+        name,
+        f"way/{element_id}",
+        [line],
+        "Sentier VTT",
+        department_code,
     )
 
 
@@ -418,11 +476,17 @@ def normalize_osm_element(
         return value.lower() if value is not None else None
 
     name = tag("name")
-    if name is None:
-        return None
 
     if element_type == "relation" and lower_tag("route") == "mtb":
         return _normalize_mtb_trail(element, tags, name, element_type, element_id, department_code)
+
+    if element_type == "way":
+        way_trail = _normalize_mtb_way(element, tags, name, element_id, department_code)
+        if way_trail is not None:
+            return way_trail
+
+    if name is None:
+        return None
 
     if element_type == "node":
         raw_lat, raw_lon = element.get("lat"), element.get("lon")

@@ -307,11 +307,6 @@ def test_map_returns_trail_only_at_high_zoom_with_vtt_and_bmx_filters(
     high = client.get("/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12})
     assert high.status_code == 200
     features = high.json()["features"]
-    point = next(
-        f
-        for f in features
-        if f["properties"]["id"] == trail_id and f["properties"]["kind"] == "place"
-    )
     trail = next(
         f
         for f in features
@@ -329,7 +324,9 @@ def test_map_returns_trail_only_at_high_zoom_with_vtt_and_bmx_filters(
         "nature": "exterieur",
         "city_name": None,
     }
-    assert point["properties"]["kind"] == "place"
+    assert not any(
+        f["properties"]["id"] == trail_id and f["properties"]["kind"] == "place" for f in features
+    )
 
     low = client.get("/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 8})
     assert all(f["properties"]["kind"] == "cluster" for f in low.json()["features"])
@@ -338,11 +335,74 @@ def test_map_returns_trail_only_at_high_zoom_with_vtt_and_bmx_filters(
         "/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12, "sport": "vtt"}
     ).json()["features"]
     assert {f["properties"]["id"] for f in vtt_only} == {trail_id}
-    assert {f["properties"]["kind"] for f in vtt_only} == {"place", "trail"}
+    assert {f["properties"]["kind"] for f in vtt_only} == {"trail"}
     bmx_only = client.get(
         "/api/v1/places/map", params={"bbox": WIDE_BBOX, "zoom": 12, "sport": "bmx"}
     ).json()["features"]
     assert [f["properties"]["id"] for f in bmx_only] == [bmx_id]
+
+
+def test_trail_is_returned_when_geometry_intersects_bbox_outside_centroid(
+    client: TestClient, db_session: Any
+) -> None:
+    trail_id = insert_place(
+        db_session,
+        name="Longue descente",
+        lat=45.90,
+        lon=4.84,
+        primary_sport="vtt",
+        sports=["vtt"],
+        type_famille="Sentier VTT",
+        nature="exterieur",
+        city_name=None,
+        city_code=None,
+        access_free=True,
+        route_geometry=WKTElement("MULTILINESTRING((4.84 45.75,4.84 45.78))", srid=4326),
+    )
+    db_session.commit()
+
+    response = client.get("/api/v1/places/map", params={"bbox": LYON_BBOX, "zoom": 12})
+    assert response.status_code == 200
+    features = response.json()["features"]
+    assert [f["properties"]["id"] for f in features] == [trail_id]
+    assert features[0]["properties"]["kind"] == "trail"
+
+
+def test_trails_stay_visible_when_points_are_clustered(
+    client: TestClient, db_session: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setattr(
+        "app.services.map.get_settings",
+        lambda: get_settings().model_copy(update={"map_max_features": 1}),
+    )
+    insert_place(db_session, name="Lieu 1", lat=45.764, lon=4.8357)
+    insert_place(db_session, name="Lieu 2", lat=45.765, lon=4.836)
+    trail_id = insert_place(
+        db_session,
+        name="Sentier",
+        lat=45.77,
+        lon=4.84,
+        primary_sport="vtt",
+        sports=["vtt"],
+        type_famille="Sentier VTT",
+        nature="exterieur",
+        city_name=None,
+        city_code=None,
+        access_free=True,
+        route_geometry=WKTElement("MULTILINESTRING((4.83 45.76,4.835 45.765))", srid=4326),
+    )
+    db_session.commit()
+
+    response = client.get("/api/v1/places/map", params={"bbox": LYON_BBOX, "zoom": 12})
+    assert response.status_code == 200
+    features = response.json()["features"]
+    kinds = {f["properties"]["kind"] for f in features}
+    assert kinds == {"cluster", "trail"}
+    assert [f["properties"]["id"] for f in features if f["properties"]["kind"] == "trail"] == [
+        trail_id
+    ]
 
 
 def test_empty_database_returns_empty_feature_collection(
