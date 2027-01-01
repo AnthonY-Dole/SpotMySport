@@ -80,12 +80,32 @@ def osm_node(node_id: int, lat: float, lon: float, **tags: str) -> dict[str, Any
     return {"type": "node", "id": node_id, "lat": lat, "lon": lon, "tags": tags}
 
 
+def osm_trail_relation(relation_id: int, name: str) -> dict[str, Any]:
+    return {
+        "type": "relation",
+        "id": relation_id,
+        "tags": {"type": "route", "route": "mtb", "name": name},
+        "members": [
+            {
+                "type": "way",
+                "geometry": [
+                    {"lat": 45.75, "lon": 4.83},
+                    {"lat": 45.76, "lon": 4.84},
+                    {"lat": 45.77, "lon": 4.85},
+                ],
+            },
+        ],
+    }
+
+
 def overpass_payload(elements: list[dict[str, Any]]) -> dict[str, Any]:
     return {"elements": elements}
 
 
 def fake_overpass_client(
-    payloads: dict[str, dict[str, Any]], calls: list[str] | None = None
+    payloads: dict[str, dict[str, Any]],
+    calls: list[str] | None = None,
+    trail_payloads: dict[str, dict[str, Any]] | None = None,
 ) -> httpx.Client:
     def handler(request: httpx.Request) -> httpx.Response:
         query = parse_qs(request.content.decode())["data"][0]
@@ -98,6 +118,8 @@ def fake_overpass_client(
             alias_codes = alias_match.group(1).split("|")
             # Rhône and Métropole de Lyon are merged back under the Data ES code 69.
             code = "69" if set(alias_codes) == {"69D", "69M"} else alias_codes[0]
+        if 'relation["route"="mtb"]' in query:
+            return httpx.Response(200, json=(trail_payloads or {}).get(code, overpass_payload([])))
         if calls is not None:
             calls.append(code)
         payload = payloads.get(code)
@@ -188,7 +210,7 @@ def test_osm_merges_fills_empty_fields_and_never_overwrites_data_es(
     assert skate.city_code == "69123"
     assert skate.department_code == "69"
     assert skate.department_name == "Rhône"
-    assert get_checkpoint(db_session, "osm", "dep:69") is not None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
     run = db_session.get(ImportRun, result.run_id)
     assert run is not None
     assert run.status == "success"
@@ -388,8 +410,8 @@ def test_osm_failed_department_marks_partial_and_resume_requests_only_failed(
     assert result.status == "partial"
     assert result.failed_departments == ["75"]
     db_session.expire_all()
-    assert get_checkpoint(db_session, "osm", "dep:69") is not None
-    assert get_checkpoint(db_session, "osm", "dep:75") is None
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
+    assert get_checkpoint(db_session, "osm", "dep:v2:75") is None
 
     calls: list[str] = []
     resumed = run_osm(
@@ -444,6 +466,78 @@ def test_osm_ambiguous_postcode_leaves_city_code_empty(
     assert place.city_code is None
     assert place.city_name == "Ville Inconnue"
     assert place.department_code == "69"
+
+
+def test_osm_imports_vtt_trail_and_bmx_pump_track(
+    session_factory: sessionmaker[Session], tmp_path: Path, db_session: Session
+) -> None:
+    seed_data_es(session_factory, tmp_path)
+    client = fake_overpass_client(
+        {
+            "69": overpass_payload(
+                [
+                    osm_node(
+                        1010,
+                        45.7641,
+                        4.8358,
+                        name="Pump track de Lyon",
+                        leisure="track",
+                        sport="bmx",
+                    ),
+                ]
+            )
+        },
+        trail_payloads={"69": overpass_payload([osm_trail_relation(9200, "Circuit du Rhône")])},
+    )
+    result = run_osm(session_factory, tmp_path / "cache", departements=["69"], client=client)
+    assert result.status == "success"
+    db_session.expire_all()
+    trail = place_by_source(db_session, "osm", "relation/9200")
+    assert trail.primary_sport == "vtt"
+    assert trail.sports == ["vtt"]
+    assert trail.type_famille == "Sentier VTT"
+    assert trail.is_active is True
+    assert trail.department_code == "69"
+    assert trail.city_code is None and trail.city_name is None
+    assert trail.route_geometry is not None
+    geom_type = db_session.scalar(
+        select(func.ST_GeometryType(Place.route_geometry)).where(Place.id == trail.id)
+    )
+    assert geom_type == "ST_MultiLineString"
+    pump = place_by_source(db_session, "osm", "node/1010")
+    assert pump.primary_sport == "bmx"
+    assert pump.sports == ["bmx"]
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is not None
+
+
+def test_osm_trails_request_failure_marks_department_failed_without_checkpoint(
+    session_factory: sessionmaker[Session], tmp_path: Path, db_session: Session
+) -> None:
+    seed_data_es(session_factory, tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = parse_qs(request.content.decode())["data"][0]
+        if 'relation["route"="mtb"]' in query:
+            return httpx.Response(503, text="trails down")
+        return httpx.Response(
+            200,
+            json=overpass_payload(
+                [
+                    osm_node(1011, 45.7641, 4.8358, name="Skatepark", leisure="skatepark"),
+                ]
+            ),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = run_osm(session_factory, tmp_path / "cache", departements=["69"], client=client)
+    assert result.status == "failed"
+    assert result.failed_departments == ["69"]
+    db_session.expire_all()
+    assert get_checkpoint(db_session, "osm", "dep:v2:69") is None
+    assert (
+        db_session.scalars(select(PlaceSource).where(PlaceSource.source_id == "node/1011")).first()
+        is None
+    )
 
 
 def test_run_osm_without_data_es_fails_cleanly(
